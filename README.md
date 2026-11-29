@@ -97,7 +97,8 @@ provider "shoehorn" {
 ### Configuring the provider when no resources are managed
 
 The provider validates `host` and `api_key` at init time, before any resource
-operations. If you consume `terraform-shoehorn-modules/modules/kubernetes`
+operations. A value that isn't known until apply, such as a key built from a
+resource in the same run, is accepted, and the provider connects once it exists. If you consume the `shoehorn-dev/kubernetes/shoehorn` module
 with `deploy_agent = false`, no `shoehorn_*` resources will be created.
 Terraform still requires the provider block to be valid because the module
 declares an agent resource (gated `count = 0`).

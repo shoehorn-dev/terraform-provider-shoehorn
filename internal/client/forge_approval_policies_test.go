@@ -498,3 +498,36 @@ func TestApprovalPolicyClient_Lifecycle(t *testing.T) {
 		t.Errorf("VERIFY DELETE: expected IsNotFound, got: %v", err)
 	}
 }
+
+func TestCreateApprovalPolicy_SendsConditions(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"policy":{"id":"p1","name":"n","enabled":true,"conditions":{"actions":["github.repo.create"],"mold_slugs":["create-github-repo"]}}}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "key", 5*time.Second)
+	policy, err := c.CreateApprovalPolicy(context.Background(), CreateApprovalPolicyRequest{
+		Name:       "n",
+		Enabled:    true,
+		Conditions: &ApprovalConditions{Actions: []string{"github.repo.create"}, MoldSlugs: []string{"create-github-repo"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateApprovalPolicy() error: %v", err)
+	}
+
+	conditions, ok := got["conditions"].(map[string]any)
+	if !ok {
+		t.Fatalf("request body has no conditions object: %v", got)
+	}
+	if fmt.Sprint(conditions["actions"]) != "[github.repo.create]" || fmt.Sprint(conditions["mold_slugs"]) != "[create-github-repo]" {
+		t.Errorf("conditions sent = %v", conditions)
+	}
+	if policy.Conditions == nil || len(policy.Conditions.Actions) != 1 || len(policy.Conditions.MoldSlugs) != 1 {
+		t.Errorf("conditions read back = %+v", policy.Conditions)
+	}
+}

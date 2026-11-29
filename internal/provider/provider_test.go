@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
+	"github.com/shoehorn-dev/terraform-provider-shoehorn/internal/client"
 )
 
 func TestNew_ReturnsProvider(t *testing.T) {
@@ -234,5 +235,54 @@ func testAccPreCheck(t *testing.T) {
 	}
 	if v := os.Getenv("SHOEHORN_API_KEY"); v == "" {
 		t.Fatal("SHOEHORN_API_KEY must be set for acceptance tests")
+	}
+}
+
+// A provider block whose api_key comes from a resource created in the same
+// apply (a bootstrap key derived from a generated secret) has an unknown key
+// while planning. That is not a missing key: planning must go on, and the
+// client must refuse to call the API until the value is known.
+func TestProvider_Configure_UnknownValues_DeferTheClient(t *testing.T) {
+	tests := []struct {
+		name   string
+		host   tftypes.Value
+		apiKey tftypes.Value
+	}{
+		{"unknown api_key", tftypes.NewValue(tftypes.String, "https://test.example.com"), tftypes.NewValue(tftypes.String, tftypes.UnknownValue)},
+		{"unknown host", tftypes.NewValue(tftypes.String, tftypes.UnknownValue), tftypes.NewValue(tftypes.String, "test-key")},
+		{"both unknown", tftypes.NewValue(tftypes.String, tftypes.UnknownValue), tftypes.NewValue(tftypes.String, tftypes.UnknownValue)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("SHOEHORN_HOST", "")
+			t.Setenv("SHOEHORN_API_KEY", "")
+
+			p := &ShoehornProvider{version: "test"}
+			schemaResp := &provider.SchemaResponse{}
+			p.Schema(context.Background(), provider.SchemaRequest{}, schemaResp)
+
+			raw := tftypes.NewValue(tftypes.Object{
+				AttributeTypes: map[string]tftypes.Type{"host": tftypes.String, "api_key": tftypes.String, "timeout": tftypes.Number},
+			}, map[string]tftypes.Value{"host": tt.host, "api_key": tt.apiKey, "timeout": tftypes.NewValue(tftypes.Number, nil)})
+
+			resp := &provider.ConfigureResponse{}
+			p.Configure(context.Background(), provider.ConfigureRequest{
+				Config: tfsdk.Config{Schema: schemaResp.Schema, Raw: raw},
+			}, resp)
+
+			if resp.Diagnostics.HasError() {
+				t.Fatalf("unknown values must not fail planning, got: %v", resp.Diagnostics.Errors())
+			}
+			c, ok := resp.ResourceData.(*client.Client)
+			if !ok || c == nil {
+				t.Fatalf("ResourceData = %T, want a *client.Client", resp.ResourceData)
+			}
+			if _, err := c.Get(context.Background(), "/api/v1/teams"); err == nil {
+				t.Error("a deferred client made a request; it must return an error instead")
+			}
+			if resp.DataSourceData != resp.ResourceData {
+				t.Error("data sources and resources must share the deferred client")
+			}
+		})
 	}
 }

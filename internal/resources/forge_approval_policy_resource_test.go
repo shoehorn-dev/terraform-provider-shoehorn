@@ -2,10 +2,12 @@ package resources
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/shoehorn-dev/terraform-provider-shoehorn/internal/client"
 )
 
@@ -184,5 +186,44 @@ func TestMapApprovalPolicyToState_EmptyOptionalFields(t *testing.T) {
 	}
 	if state.Enabled.ValueBool() != false {
 		t.Errorf("Enabled = %v, want %v", state.Enabled.ValueBool(), false)
+	}
+}
+
+func TestMapApprovalPolicyToState_Conditions(t *testing.T) {
+	tests := []struct {
+		name          string
+		conditions    *client.ApprovalConditions
+		wantActions   []string
+		wantMoldSlugs []string
+	}{
+		{"both lists", &client.ApprovalConditions{Actions: []string{"github.repo.create"}, MoldSlugs: []string{"a", "b"}}, []string{"github.repo.create"}, []string{"a", "b"}},
+		{"actions only leaves mold_slugs null", &client.ApprovalConditions{Actions: []string{"x"}}, []string{"x"}, nil},
+		{"no conditions leaves both null", nil, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			state := &ForgeApprovalPolicyResourceModel{}
+			diags := mapApprovalPolicyToState(context.Background(), &client.ForgeApprovalPolicy{ID: "p", Name: "n", Conditions: tt.conditions}, state)
+			if diags.HasError() {
+				t.Fatalf("unexpected diagnostics: %v", diags)
+			}
+			check := func(field string, got types.List, want []string) {
+				if want == nil {
+					if !got.IsNull() {
+						t.Errorf("%s = %v, want null", field, got)
+					}
+					return
+				}
+				var vals []string
+				if d := got.ElementsAs(context.Background(), &vals, false); d.HasError() {
+					t.Fatalf("%s: %v", field, d)
+				}
+				if strings.Join(vals, ",") != strings.Join(want, ",") {
+					t.Errorf("%s = %v, want %v", field, vals, want)
+				}
+			}
+			check("actions", state.Actions, tt.wantActions)
+			check("mold_slugs", state.MoldSlugs, tt.wantMoldSlugs)
+		})
 	}
 }

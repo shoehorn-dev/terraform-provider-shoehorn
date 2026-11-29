@@ -472,3 +472,36 @@ func TestIsRetryable(t *testing.T) {
 		})
 	}
 }
+
+func TestDeferredClient_NeverCallsTheAPI(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	c := NewDeferredClient("api_key is not known until apply")
+	c.BaseURL = srv.URL
+
+	calls := map[string]func() error{
+		"GET":    func() error { _, err := c.Get(context.Background(), "/x"); return err },
+		"POST":   func() error { _, err := c.Post(context.Background(), "/x", map[string]string{}); return err },
+		"PUT":    func() error { _, err := c.Put(context.Background(), "/x", map[string]string{}); return err },
+		"PATCH":  func() error { _, err := c.Patch(context.Background(), "/x", map[string]string{}); return err },
+		"DELETE": func() error { return c.Delete(context.Background(), "/x") },
+	}
+	for method, call := range calls {
+		err := call()
+		if err == nil {
+			t.Errorf("%s on a deferred client returned no error", method)
+			continue
+		}
+		if !strings.Contains(err.Error(), "api_key is not known until apply") {
+			t.Errorf("%s error = %q, want it to carry the reason", method, err)
+		}
+	}
+	if called {
+		t.Error("a deferred client reached the server")
+	}
+}

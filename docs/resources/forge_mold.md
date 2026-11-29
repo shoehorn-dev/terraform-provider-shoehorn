@@ -3,12 +3,12 @@
 page_title: "shoehorn_forge_mold Resource - terraform-provider-shoehorn"
 subcategory: ""
 description: |-
-  Manages a Shoehorn Forge mold template.
+  Manages a Shoehorn Forge mold template. Use an admin-managed API key for this resource. From Shoehorn 0.7.1, a personal access token on Forge does only what its owner's roles allow, so it can create a mold and then be refused when publishing it, and it can't delete a mold.
 ---
 
 # shoehorn_forge_mold (Resource)
 
-Manages a Shoehorn Forge mold template.
+Manages a Shoehorn Forge mold template. Use an admin-managed API key for this resource. From Shoehorn 0.7.1, a personal access token on Forge does only what its owner's roles allow, so it can create a mold and then be refused when publishing it, and it can't delete a mold.
 
 ## Example Usage
 
@@ -22,6 +22,15 @@ resource "shoehorn_forge_mold" "github_repo" {
   visibility  = "tenant"
   category    = "repository"
   tags        = ["github", "repository"]
+
+  # The form people fill in when they use the mold, as JSON Schema.
+  schema_json = jsonencode({
+    type = "object"
+    properties = {
+      name = { type = "string", title = "Repository name" }
+    }
+    required = ["name"]
+  })
 
   actions = [
     {
@@ -41,6 +50,7 @@ resource "shoehorn_forge_mold" "github_repo" {
 - `actions` (Attributes List) The actions available on the forge mold. (see [below for nested schema](#nestedatt--actions))
 - `category` (String) The category of the forge mold.
 - `name` (String) The display name of the forge mold.
+- `schema_json` (String) The mold's input form as a JSON Schema string. Shoehorn refuses a mold without one.
 - `slug` (String) The immutable slug identifier of the forge mold.
 - `version` (String) The version of the forge mold (e.g. 1.0.0). Changing forces replacement.
 - `visibility` (String) The visibility of the forge mold. Valid values: public, tenant, private.
@@ -50,7 +60,6 @@ resource "shoehorn_forge_mold" "github_repo" {
 - `defaults_json` (String) The default values as a JSON string.
 - `description` (String) A description of the forge mold.
 - `icon` (String) The icon identifier for the forge mold.
-- `schema_json` (String) The mold input schema as a JSON string.
 - `tags` (List of String) Tags for categorizing the forge mold.
 
 ### Read-Only

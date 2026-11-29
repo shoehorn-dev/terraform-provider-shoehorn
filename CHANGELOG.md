@@ -9,10 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`shoehorn_forge_mold`**: use an admin-managed API key. From Shoehorn 0.7.1, a personal access token on Forge does only what its owner's roles allow, so it can create a mold and then be refused when publishing it, and it can't delete a mold.
+- **`shoehorn_forge_mold`**: `schema_json` is required. Shoehorn refuses a mold without an input schema, so a configuration without it could never apply. If you imported a mold and left `schema_json` out, add it before upgrading. The example now includes one.
 - **`shoehorn_platform_policy`**: only the two policies you can change, `governance-auto-actions` and `api-key-expiration`, are accepted. A protection that's always on, like `audit-logging`, or one Shoehorn 0.7.0 removed, now fails at plan and says why. Remove those from your configuration before upgrading.
 
 ### Fixed
 
+- **Provider**: an `api_key` or `host` that comes from a resource created in the same apply no longer fails the plan with "Missing API Key". Planning goes on, and the provider connects once the value exists. This is what the Kubernetes module's single-apply install with a bootstrap key needs.
+- **`shoehorn_notification_subscription`**: a subscription with one channel block failed validation, asking for the other channels' settings ("Must set a configuration value for the slack.mode attribute"). Each channel now checks only its own block, and a block that doesn't match `channel_type` is refused with a clear message.
+- **`shoehorn_forge_approval_policy`**: every create failed, because Shoehorn needs to know what a policy applies to and the resource had no argument for it. Set `actions`, `mold_slugs`, or both. A policy with neither now fails at plan, and so does an empty list. Reading a policy back failed too, on the format of its timestamps. An update now keeps the policy's priority, auto-approve time and the conditions Terraform has no argument for.
 - **`shoehorn_user_role`**: removing a role failed with "not found", and Shoehorn turned down every new assignment. Both work against Shoehorn 0.7.0.
 - **`shoehorn_api_key`**: the example asked for `entities:read`, which isn't a scope, so copying it failed. It now uses `catalog:read`, and the `scopes` docs list the valid scopes and explain that a key can only grant scopes its creator holds.
 - **`shoehorn_notification_subscription`**: the examples used event types that never fire. They now use `security.cve`, `k8s.workload.unhealthy` and `k8s.workload.oom_kill`.

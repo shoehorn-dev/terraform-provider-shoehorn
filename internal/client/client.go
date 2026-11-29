@@ -22,6 +22,18 @@ type Client struct {
 	APIKey     string
 	HTTPClient *http.Client
 	UserAgent  string
+
+	// deferred is set when the provider's host or api_key was not known while
+	// planning. Every request then fails with this reason instead of calling out.
+	deferred string
+}
+
+// NewDeferredClient returns a client that refuses every request with reason.
+// The provider hands it out while its configuration depends on a value that
+// only exists after apply; Terraform configures the provider again, with the
+// real values, before it creates or reads anything.
+func NewDeferredClient(reason string) *Client {
+	return &Client{deferred: reason}
 }
 
 // APIError represents an error response from the Shoehorn API. It captures the
@@ -82,6 +94,10 @@ func isRetryable(err error) bool {
 // status code, and any error. It retries up to maxRetries times on transient connection
 // errors and 5xx server errors, using linear backoff between attempts.
 func (c *Client) doRequest(ctx context.Context, method, path string, body interface{}) ([]byte, int, error) {
+	if c.deferred != "" {
+		return nil, 0, fmt.Errorf("shoehorn provider is not configured yet: %s", c.deferred)
+	}
+
 	url := c.BaseURL + path
 
 	var jsonData []byte
