@@ -72,6 +72,23 @@ func (p *ShoehornProvider) Configure(ctx context.Context, req provider.Configure
 		return
 	}
 
+	// A value that only exists after apply (a key derived from a secret this
+	// run creates) is unknown here. It is not missing: let planning go on with
+	// a client that refuses to call the API. Terraform configures the provider
+	// again with the real values before it applies anything.
+	if config.Host.IsUnknown() || config.APIKey.IsUnknown() {
+		reason := "host or api_key depends on a value that is not known until apply"
+		tflog.Info(ctx, "deferring Shoehorn provider configuration", map[string]any{
+			"reason":          reason,
+			"host_unknown":    config.Host.IsUnknown(),
+			"api_key_unknown": config.APIKey.IsUnknown(),
+		})
+		c := client.NewDeferredClient(reason + "; nothing can be read from Shoehorn until then, so a data source, an import or the refresh of an existing resource fails during planning. Apply the resource that produces the value first, for example with `terraform apply -target=<resource>`, or set the value directly.")
+		resp.DataSourceData = c
+		resp.ResourceData = c
+		return
+	}
+
 	// Resolve host
 	host := os.Getenv("SHOEHORN_HOST")
 	if !config.Host.IsNull() {

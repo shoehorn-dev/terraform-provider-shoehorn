@@ -67,7 +67,7 @@ func (r *ForgeMoldResource) Metadata(_ context.Context, req resource.MetadataReq
 
 func (r *ForgeMoldResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manages a Shoehorn Forge mold template.",
+		Description: "Manages a Shoehorn Forge mold template. Use an admin-managed API key for this resource. From Shoehorn 0.7.1, a personal access token on Forge does only what its owner's roles allow, so it can create a mold and then be refused when publishing it, and it can't delete a mold.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the forge mold.",
@@ -125,8 +125,8 @@ func (r *ForgeMoldResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				},
 			},
 			"schema_json": schema.StringAttribute{
-				Description: "The mold input schema as a JSON string.",
-				Optional:    true,
+				Description: "The mold's input form as a JSON Schema string. Shoehorn refuses a mold without one.",
+				Required:    true,
 			},
 			"defaults_json": schema.StringAttribute{
 				Description: "The default values as a JSON string.",

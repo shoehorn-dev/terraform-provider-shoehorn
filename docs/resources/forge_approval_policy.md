@@ -3,12 +3,12 @@
 page_title: "shoehorn_forge_approval_policy Resource - terraform-provider-shoehorn"
 subcategory: ""
 description: |-
-  Manages a Shoehorn Forge approval policy. Needs an admin API key with the forge:admin scope; personal access tokens can't hold it.
+  Manages a Shoehorn Forge approval policy. Needs an admin API key with the forge:admin scope; personal access tokens can't hold it. A policy that matches only on metadata can't be managed with this resource.
 ---
 
 # shoehorn_forge_approval_policy (Resource)
 
-Manages a Shoehorn Forge approval policy. Needs an admin API key with the `forge:admin` scope; personal access tokens can't hold it.
+Manages a Shoehorn Forge approval policy. Needs an admin API key with the `forge:admin` scope; personal access tokens can't hold it. A policy that matches only on metadata can't be managed with this resource.
 
 ## Example Usage
 
@@ -18,6 +18,9 @@ resource "shoehorn_forge_approval_policy" "production" {
   name        = "Production changes"
   description = "Platform lead signs off, then one person from security"
   enabled     = true
+
+  # What the policy applies to: these actions, the molds in mold_slugs, or both.
+  actions = ["github.repo.create"]
 
   steps = [
     {
@@ -45,8 +48,10 @@ resource "shoehorn_forge_approval_policy" "production" {
 
 ### Optional
 
+- `actions` (List of String) Forge actions the policy applies to (e.g. `github.repo.create`). Set `actions`, `mold_slugs`, or both. Leave it out rather than setting an empty list.
 - `description` (String) The description of the approval policy.
 - `enabled` (Boolean) Whether the approval policy is enabled.
+- `mold_slugs` (List of String) Slugs of the molds the policy applies to. Set `actions`, `mold_slugs`, or both. Leave it out rather than setting an empty list.
 
 ### Read-Only
 

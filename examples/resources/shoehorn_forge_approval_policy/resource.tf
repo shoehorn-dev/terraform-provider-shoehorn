@@ -4,6 +4,9 @@ resource "shoehorn_forge_approval_policy" "production" {
   description = "Platform lead signs off, then one person from security"
   enabled     = true
 
+  # What the policy applies to: these actions, the molds in mold_slugs, or both.
+  actions = ["github.repo.create"]
+
   steps = [
     {
       name           = "Platform lead"

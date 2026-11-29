@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -12,14 +13,16 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/shoehorn-dev/terraform-provider-shoehorn/internal/client"
 )
 
 var (
-	_ resource.Resource                = &ForgeApprovalPolicyResource{}
-	_ resource.ResourceWithImportState = &ForgeApprovalPolicyResource{}
+	_ resource.Resource                   = &ForgeApprovalPolicyResource{}
+	_ resource.ResourceWithImportState    = &ForgeApprovalPolicyResource{}
+	_ resource.ResourceWithValidateConfig = &ForgeApprovalPolicyResource{}
 )
 
 // ForgeApprovalPolicyResource defines the resource implementation.
@@ -33,6 +36,8 @@ type ForgeApprovalPolicyResourceModel struct {
 	Name          types.String `tfsdk:"name"`
 	Description   types.String `tfsdk:"description"`
 	Enabled       types.Bool   `tfsdk:"enabled"`
+	Actions       types.List   `tfsdk:"actions"`
+	MoldSlugs     types.List   `tfsdk:"mold_slugs"`
 	ApprovalChain types.List   `tfsdk:"steps"`
 	CreatedAt     types.String `tfsdk:"created_at"`
 	UpdatedAt     types.String `tfsdk:"updated_at"`
@@ -67,7 +72,7 @@ func (r *ForgeApprovalPolicyResource) Metadata(_ context.Context, req resource.M
 
 func (r *ForgeApprovalPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manages a Shoehorn Forge approval policy. Needs an admin API key with the `forge:admin` scope; personal access tokens can't hold it.",
+		Description: "Manages a Shoehorn Forge approval policy. Needs an admin API key with the `forge:admin` scope; personal access tokens can't hold it. A policy that matches only on metadata can't be managed with this resource.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the approval policy.",
@@ -89,6 +94,18 @@ func (r *ForgeApprovalPolicyResource) Schema(_ context.Context, _ resource.Schem
 				Optional:    true,
 				Computed:    true,
 				Default:     booldefault.StaticBool(false),
+			},
+			"actions": schema.ListAttribute{
+				Description: "Forge actions the policy applies to (e.g. `github.repo.create`). Set `actions`, `mold_slugs`, or both. Leave it out rather than setting an empty list.",
+				Optional:    true,
+				ElementType: types.StringType,
+				Validators:  []validator.List{listvalidator.SizeAtLeast(1)},
+			},
+			"mold_slugs": schema.ListAttribute{
+				Description: "Slugs of the molds the policy applies to. Set `actions`, `mold_slugs`, or both. Leave it out rather than setting an empty list.",
+				Optional:    true,
+				ElementType: types.StringType,
+				Validators:  []validator.List{listvalidator.SizeAtLeast(1)},
 			},
 			"steps": schema.ListNestedAttribute{
 				Description: "The approval chain steps in the policy workflow.",
@@ -148,6 +165,53 @@ func (r *ForgeApprovalPolicyResource) Configure(_ context.Context, req resource.
 	r.client = c
 }
 
+// ValidateConfig requires a condition. Forge refuses a policy that applies to
+// nothing, so say so at plan time instead of failing the create.
+func (r *ForgeApprovalPolicyResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var cfg ForgeApprovalPolicyResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if cfg.Actions.IsUnknown() || cfg.MoldSlugs.IsUnknown() {
+		return
+	}
+	if len(cfg.Actions.Elements()) == 0 && len(cfg.MoldSlugs.Elements()) == 0 {
+		resp.Diagnostics.AddAttributeError(path.Root("actions"), "Missing Policy Condition",
+			"Set `actions`, `mold_slugs`, or both: a policy has to name the Forge actions or molds it applies to.")
+	}
+}
+
+// keepUnmanagedPolicyFields copies what the provider has no argument for from
+// the policy on the server into the update. Shoehorn replaces the whole policy
+// on update, so leaving them out would clear them.
+func keepUnmanagedPolicyFields(current *client.ForgeApprovalPolicy, req *client.UpdateApprovalPolicyRequest) {
+	priority := current.Priority
+	req.Priority = &priority
+	if current.AutoApproveAfter > 0 {
+		after := current.AutoApproveAfter
+		req.AutoApproveAfter = &after
+	}
+	if current.Conditions == nil || req.Conditions == nil {
+		return
+	}
+	req.Conditions.RequireForProduction = current.Conditions.RequireForProduction
+	req.Conditions.MetadataMatches = current.Conditions.MetadataMatches
+}
+
+// expandApprovalConditions builds the conditions from the plan's two lists.
+func expandApprovalConditions(ctx context.Context, m *ForgeApprovalPolicyResourceModel) (*client.ApprovalConditions, diag.Diagnostics) {
+	var diags diag.Diagnostics
+	c := &client.ApprovalConditions{}
+	if !m.Actions.IsNull() && !m.Actions.IsUnknown() {
+		diags.Append(m.Actions.ElementsAs(ctx, &c.Actions, false)...)
+	}
+	if !m.MoldSlugs.IsNull() && !m.MoldSlugs.IsUnknown() {
+		diags.Append(m.MoldSlugs.ElementsAs(ctx, &c.MoldSlugs, false)...)
+	}
+	return c, diags
+}
+
 func (r *ForgeApprovalPolicyResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	tflog.Debug(ctx, "creating forge approval policy")
 
@@ -163,9 +227,16 @@ func (r *ForgeApprovalPolicyResource) Create(ctx context.Context, req resource.C
 		return
 	}
 
+	conditions, diags := expandApprovalConditions(ctx, &plan)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	createReq := client.CreateApprovalPolicyRequest{
 		Name:          plan.Name.ValueString(),
 		Enabled:       plan.Enabled.ValueBool(),
+		Conditions:    conditions,
 		ApprovalChain: steps,
 	}
 	if !plan.Description.IsNull() && !plan.Description.IsUnknown() {
@@ -231,15 +302,40 @@ func (r *ForgeApprovalPolicyResource) Update(ctx context.Context, req resource.U
 		return
 	}
 
+	conditions, diags := expandApprovalConditions(ctx, &plan)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	enabled := plan.Enabled.ValueBool()
 	updateReq := client.UpdateApprovalPolicyRequest{
 		Name:          plan.Name.ValueString(),
 		Enabled:       &enabled,
+		Conditions:    conditions,
 		ApprovalChain: steps,
 	}
 	if !plan.Description.IsNull() && !plan.Description.IsUnknown() {
 		updateReq.Description = plan.Description.ValueString()
 	}
+
+	current, err := r.client.GetApprovalPolicy(ctx, plan.ID.ValueString())
+	if client.IsNotFound(err) {
+		resp.Diagnostics.AddError("Forge Approval Policy No Longer Exists",
+			"The approval policy is gone from Shoehorn. Run `terraform apply` again to create it, or drop it with `terraform state rm`.")
+		return
+	}
+	if err != nil {
+		resp.Diagnostics.AddError("Error Updating Forge Approval Policy", fmt.Sprintf("Could not read the approval policy before updating it: %s", err))
+		return
+	}
+	keepUnmanagedPolicyFields(current, &updateReq)
+	tflog.Debug(ctx, "keeping approval policy fields the provider does not manage", map[string]any{
+		"id":                 plan.ID.ValueString(),
+		"priority":           current.Priority,
+		"auto_approve_after": current.AutoApproveAfter,
+		"has_conditions":     current.Conditions != nil,
+	})
 
 	policy, err := r.client.UpdateApprovalPolicy(ctx, plan.ID.ValueString(), updateReq)
 	if err != nil {
@@ -320,8 +416,19 @@ func mapApprovalPolicyToState(ctx context.Context, policy *client.ForgeApprovalP
 	state.Name = types.StringValue(policy.Name)
 	state.Description = stringValueOrNull(policy.Description)
 	state.Enabled = types.BoolValue(policy.Enabled)
-	state.CreatedAt = stringValueOrNull(policy.CreatedAt)
-	state.UpdatedAt = stringValueOrNull(policy.UpdatedAt)
+	state.CreatedAt = stringValueOrNull(string(policy.CreatedAt))
+	state.UpdatedAt = stringValueOrNull(string(policy.UpdatedAt))
+
+	// An empty list from the API is null in state, matching an omitted argument.
+	var actions, moldSlugs []string
+	if policy.Conditions != nil {
+		actions, moldSlugs = policy.Conditions.Actions, policy.Conditions.MoldSlugs
+	}
+	var cd diag.Diagnostics
+	state.Actions, cd = stringListOrNull(actions)
+	diags.Append(cd...)
+	state.MoldSlugs, cd = stringListOrNull(moldSlugs)
+	diags.Append(cd...)
 
 	stepValues := make([]attr.Value, len(policy.ApprovalChain))
 	for i, s := range policy.ApprovalChain {
@@ -355,4 +462,16 @@ func mapApprovalPolicyToState(ctx context.Context, policy *client.ForgeApprovalP
 	state.ApprovalChain = stepsList
 
 	return diags
+}
+
+// stringListOrNull returns a list value, or null for an empty slice.
+func stringListOrNull(vals []string) (types.List, diag.Diagnostics) {
+	if len(vals) == 0 {
+		return types.ListNull(types.StringType), nil
+	}
+	elems := make([]attr.Value, len(vals))
+	for i, v := range vals {
+		elems[i] = types.StringValue(v)
+	}
+	return types.ListValue(types.StringType, elems)
 }

@@ -8,6 +8,15 @@ resource "shoehorn_forge_mold" "github_repo" {
   category    = "repository"
   tags        = ["github", "repository"]
 
+  # The form people fill in when they use the mold, as JSON Schema.
+  schema_json = jsonencode({
+    type = "object"
+    properties = {
+      name = { type = "string", title = "Repository name" }
+    }
+    required = ["name"]
+  })
+
   actions = [
     {
       action  = "github.repo.create"

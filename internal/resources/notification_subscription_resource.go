@@ -22,8 +22,9 @@ import (
 )
 
 var (
-	_ resource.Resource                = &NotificationSubscriptionResource{}
-	_ resource.ResourceWithImportState = &NotificationSubscriptionResource{}
+	_ resource.Resource                   = &NotificationSubscriptionResource{}
+	_ resource.ResourceWithImportState    = &NotificationSubscriptionResource{}
+	_ resource.ResourceWithValidateConfig = &NotificationSubscriptionResource{}
 )
 
 // NotificationSubscriptionResource defines the resource implementation.
@@ -178,8 +179,8 @@ func (r *NotificationSubscriptionResource) Schema(_ context.Context, _ resource.
 				Description: "Slack channel configuration. Set when `channel_type` is `slack`.",
 				Attributes: map[string]schema.Attribute{
 					"mode": schema.StringAttribute{
-						Description: "Slack delivery mode: `webhook` or `bot`.",
-						Required:    true,
+						Description: "Slack delivery mode: `webhook` or `bot`. Required in a `slack` block.",
+						Optional:    true,
 						Validators: []validator.String{
 							stringvalidator.OneOf("webhook", "bot"),
 						},
@@ -208,12 +209,12 @@ func (r *NotificationSubscriptionResource) Schema(_ context.Context, _ resource.
 				Description: "Webhook channel configuration. Set when `channel_type` is `webhook`.",
 				Attributes: map[string]schema.Attribute{
 					"url": schema.StringAttribute{
-						Description: "The webhook URL to POST events to.",
-						Required:    true,
+						Description: "The webhook URL to POST events to. Required in a `webhook` block.",
+						Optional:    true,
 					},
 					"signing_secret": schema.StringAttribute{
-						Description: "Reference to the request-signing secret (`secret://NAME` or `env://VAR`).",
-						Required:    true,
+						Description: "Reference to the request-signing secret (`secret://NAME` or `env://VAR`). Required in a `webhook` block.",
+						Optional:    true,
 						Validators: []validator.String{
 							secretRefValidator{},
 						},
@@ -441,6 +442,87 @@ func buildSubscriptionRequest(ctx context.Context, plan *NotificationSubscriptio
 	req.ChannelConfig = channelConfig
 
 	return req, diags
+}
+
+// ValidateConfig checks the channel block against channel_type. A block's
+// attributes are optional in the schema on purpose: the framework enforces a
+// required attribute of a nested block even when the block is left out, which
+// made every single-channel config invalid.
+func (r *NotificationSubscriptionResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var cfg NotificationSubscriptionResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(validateChannelBlocks(&cfg)...)
+}
+
+// validateChannelBlocks reports a missing or misplaced channel block and its
+// missing attributes. Unknown values are left for apply.
+func validateChannelBlocks(cfg *NotificationSubscriptionResourceModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if cfg.ChannelType.IsNull() || cfg.ChannelType.IsUnknown() {
+		return diags
+	}
+	channelType := cfg.ChannelType.ValueString()
+
+	missing := func(block, attr, why string) {
+		diags.AddAttributeError(path.Root(block).AtName(attr), "Missing Channel Setting",
+			fmt.Sprintf("The `%s` block needs `%s`%s.", block, attr, why))
+	}
+	unset := func(v types.String) bool { return v.IsNull() }
+
+	set := map[string]bool{"slack": cfg.Slack != nil, "webhook": cfg.Webhook != nil, "email": cfg.Email != nil}
+	for _, block := range []string{"slack", "webhook", "email"} {
+		if set[block] && block != channelType {
+			diags.AddAttributeError(path.Root(block), "Channel Block Does Not Match channel_type",
+				fmt.Sprintf("channel_type is %q, so the `%s` block is never used. Remove it, or change channel_type.", channelType, block))
+		}
+	}
+
+	switch channelType {
+	case "slack":
+		if cfg.Slack == nil {
+			diags.AddAttributeError(path.Root("slack"), "Missing Slack Block", "channel_type is \"slack\" but no `slack` block was set.")
+			return diags
+		}
+		if unset(cfg.Slack.Mode) {
+			missing("slack", "mode", " (`webhook` or `bot`)")
+			return diags
+		}
+		if cfg.Slack.Mode.IsUnknown() {
+			return diags
+		}
+		switch cfg.Slack.Mode.ValueString() {
+		case "webhook":
+			if unset(cfg.Slack.URLSecret) {
+				missing("slack", "url_secret", " in `webhook` mode")
+			}
+		case "bot":
+			if unset(cfg.Slack.Channel) {
+				missing("slack", "channel", " in `bot` mode")
+			}
+			if unset(cfg.Slack.TokenSecret) {
+				missing("slack", "token_secret", " in `bot` mode")
+			}
+		}
+	case "webhook":
+		if cfg.Webhook == nil {
+			diags.AddAttributeError(path.Root("webhook"), "Missing Webhook Block", "channel_type is \"webhook\" but no `webhook` block was set.")
+			return diags
+		}
+		if unset(cfg.Webhook.URL) {
+			missing("webhook", "url", "")
+		}
+		if unset(cfg.Webhook.SigningSecret) {
+			missing("webhook", "signing_secret", "")
+		}
+	case "email":
+		if cfg.Email == nil {
+			diags.AddAttributeError(path.Root("email"), "Missing Email Block", "channel_type is \"email\" but no `email` block was set.")
+		}
+	}
+	return diags
 }
 
 // buildChannelConfig builds the channel_config JSON from the nested block that

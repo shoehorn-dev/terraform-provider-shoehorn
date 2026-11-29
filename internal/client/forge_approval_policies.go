@@ -5,19 +5,56 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"time"
 )
+
+// Timestamp is an RFC 3339 time. Shoehorn sends approval policy times as
+// {seconds, nanos} objects; a plain string is accepted too.
+type Timestamp string
+
+// UnmarshalJSON reads either form. Sub-second precision is dropped.
+func (t *Timestamp) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		*t = Timestamp(s)
+		return nil
+	}
+	var obj *struct {
+		Seconds int64 `json:"seconds"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil {
+		return fmt.Errorf("timestamp is neither a string nor a {seconds, nanos} object: %w", err)
+	}
+	if obj == nil || obj.Seconds == 0 {
+		*t = ""
+		return nil
+	}
+	*t = Timestamp(time.Unix(obj.Seconds, 0).UTC().Format(time.RFC3339))
+	return nil
+}
 
 // ForgeApprovalPolicy represents a Shoehorn Forge approval policy.
 type ForgeApprovalPolicy struct {
-	ID               string         `json:"id"`
-	Name             string         `json:"name"`
-	Description      string         `json:"description,omitempty"`
-	Enabled          bool           `json:"enabled"`
-	Priority         int            `json:"priority,omitempty"`
-	ApprovalChain    []ApprovalStep `json:"approval_chain,omitempty"`
-	AutoApproveAfter int            `json:"auto_approve_after,omitempty"`
-	CreatedAt        string         `json:"created_at,omitempty"`
-	UpdatedAt        string         `json:"updated_at,omitempty"`
+	ID               string              `json:"id"`
+	Name             string              `json:"name"`
+	Description      string              `json:"description,omitempty"`
+	Enabled          bool                `json:"enabled"`
+	Priority         int                 `json:"priority,omitempty"`
+	Conditions       *ApprovalConditions `json:"conditions,omitempty"`
+	ApprovalChain    []ApprovalStep      `json:"approval_chain,omitempty"`
+	AutoApproveAfter int                 `json:"auto_approve_after,omitempty"`
+	CreatedAt        Timestamp           `json:"created_at,omitempty"`
+	UpdatedAt        Timestamp           `json:"updated_at,omitempty"`
+}
+
+// ApprovalConditions says which Forge runs a policy applies to. Forge refuses
+// a policy that names neither an action nor a mold.
+type ApprovalConditions struct {
+	Actions   []string `json:"actions,omitempty"`
+	MoldSlugs []string `json:"mold_slugs,omitempty"`
+	// Not managed by the provider. Read so an update can send them back unchanged.
+	RequireForProduction bool            `json:"require_for_production,omitempty"`
+	MetadataMatches      json.RawMessage `json:"metadata_matches,omitempty"`
 }
 
 // ApprovalStep represents a single step in an approval policy workflow.
@@ -31,22 +68,24 @@ type ApprovalStep struct {
 
 // CreateApprovalPolicyRequest is the request body for creating a forge approval policy.
 type CreateApprovalPolicyRequest struct {
-	Name             string         `json:"name"`
-	Description      string         `json:"description,omitempty"`
-	Enabled          bool           `json:"enabled"`
-	Priority         int            `json:"priority,omitempty"`
-	ApprovalChain    []ApprovalStep `json:"approval_chain,omitempty"`
-	AutoApproveAfter int            `json:"auto_approve_after,omitempty"`
+	Name             string              `json:"name"`
+	Description      string              `json:"description,omitempty"`
+	Enabled          bool                `json:"enabled"`
+	Priority         int                 `json:"priority,omitempty"`
+	Conditions       *ApprovalConditions `json:"conditions,omitempty"`
+	ApprovalChain    []ApprovalStep      `json:"approval_chain,omitempty"`
+	AutoApproveAfter int                 `json:"auto_approve_after,omitempty"`
 }
 
 // UpdateApprovalPolicyRequest is the request body for updating a forge approval policy.
 type UpdateApprovalPolicyRequest struct {
-	Name             string         `json:"name,omitempty"`
-	Description      string         `json:"description,omitempty"`
-	Enabled          *bool          `json:"enabled,omitempty"`
-	Priority         *int           `json:"priority,omitempty"`
-	ApprovalChain    []ApprovalStep `json:"approval_chain,omitempty"`
-	AutoApproveAfter *int           `json:"auto_approve_after,omitempty"`
+	Name             string              `json:"name,omitempty"`
+	Description      string              `json:"description,omitempty"`
+	Enabled          *bool               `json:"enabled,omitempty"`
+	Priority         *int                `json:"priority,omitempty"`
+	Conditions       *ApprovalConditions `json:"conditions,omitempty"`
+	ApprovalChain    []ApprovalStep      `json:"approval_chain,omitempty"`
+	AutoApproveAfter *int                `json:"auto_approve_after,omitempty"`
 }
 
 // approvalPolicyResponse wraps a single approval policy response.
