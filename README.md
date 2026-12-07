@@ -271,6 +271,27 @@ resource "shoehorn_team" "backend" {
 
 **Computed**: `id`, `is_active`, `member_count`, `created_at`, `updated_at`
 
+### shoehorn_department
+
+Manages a department in the org chart. Needs Shoehorn 0.7.1 or later.
+
+```hcl
+resource "shoehorn_department" "platform" {
+  name                 = "Platform"
+  parent_department_id = shoehorn_department.engineering.id
+  manager_user_ids     = ["alice@example.com"]
+}
+```
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `name` | String | Yes | Department name, unique ignoring case |
+| `description` | String | No | What the department does |
+| `parent_department_id` | String | No | Department it sits under; leave out for the top level |
+| `manager_user_ids` | Set of String | No | Managers' user ids, up to 50 |
+
+**Computed**: `id`
+
 ### shoehorn_tenant_settings
 
 Manages portal branding and appearance (singleton per tenant).

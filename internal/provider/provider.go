@@ -149,6 +149,7 @@ func (p *ShoehornProvider) Configure(ctx context.Context, req provider.Configure
 func (p *ShoehornProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		resources.NewTeamResource,
+		resources.NewDepartmentResource,
 		resources.NewEntityResource,
 		resources.NewFeatureFlagResource,
 		resources.NewTenantSettingsResource,
