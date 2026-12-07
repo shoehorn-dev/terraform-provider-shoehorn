@@ -40,8 +40,8 @@ resource "shoehorn_team" "platform" {
 
 - `description` (String) A description of the team.
 - `display_name` (String) The display name of the team.
-- `members` (String) JSON-encoded array of team members. Each member has user_id (required) and optional role (e.g., manager, admin, member).
-- `metadata` (String) JSON-encoded metadata for the team.
+- `members` (String) JSON-encoded array of team members. Each member has user_id (required) and optional role (e.g., manager, admin, member). Changing a member's role needs Shoehorn 0.7.1 or later. A member without a role keeps the one they have.
+- `metadata` (String) JSON-encoded metadata for the team. Shoehorn keeps `manager_user_ids` itself and ignores changes to it here. Terraform doesn't read it back, so a manager change made in Shoehorn doesn't show as a diff.
 
 ### Read-Only
 

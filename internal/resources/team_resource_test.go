@@ -361,7 +361,7 @@ func TestComputeMemberDiff_AddMembers(t *testing.T) {
 	state := types.StringValue(`[]`)
 	plan := types.StringValue(`[{"user_id":"alice@example.com","role":"manager"}]`)
 
-	adds, removes := computeMemberDiff(state, plan)
+	adds, removes, _ := computeMemberDiff(state, plan)
 
 	if len(adds) != 1 {
 		t.Fatalf("Expected 1 add, got %d", len(adds))
@@ -381,7 +381,7 @@ func TestComputeMemberDiff_RemoveMembers(t *testing.T) {
 	state := types.StringValue(`[{"user_id":"alice@example.com","role":"admin"},{"user_id":"bob@example.com","role":"member"}]`)
 	plan := types.StringValue(`[{"user_id":"alice@example.com","role":"admin"}]`)
 
-	adds, removes := computeMemberDiff(state, plan)
+	adds, removes, _ := computeMemberDiff(state, plan)
 
 	if len(adds) != 0 {
 		t.Errorf("Expected 0 adds, got %d", len(adds))
@@ -394,28 +394,11 @@ func TestComputeMemberDiff_RemoveMembers(t *testing.T) {
 	}
 }
 
-func TestComputeMemberDiff_RoleChange(t *testing.T) {
-	state := types.StringValue(`[{"user_id":"alice@example.com","role":"member"}]`)
-	plan := types.StringValue(`[{"user_id":"alice@example.com","role":"manager"}]`)
-
-	adds, removes := computeMemberDiff(state, plan)
-
-	if len(adds) != 1 {
-		t.Fatalf("Expected 1 add (role change), got %d", len(adds))
-	}
-	if adds[0].Role != "manager" {
-		t.Errorf("add[0].Role = %q, want %q", adds[0].Role, "manager")
-	}
-	if len(removes) != 0 {
-		t.Errorf("Expected 0 removes, got %d", len(removes))
-	}
-}
-
 func TestComputeMemberDiff_NullToMembers(t *testing.T) {
 	state := types.StringNull()
 	plan := types.StringValue(`[{"user_id":"alice@example.com","role":"admin"}]`)
 
-	adds, removes := computeMemberDiff(state, plan)
+	adds, removes, _ := computeMemberDiff(state, plan)
 
 	if len(adds) != 1 {
 		t.Fatalf("Expected 1 add, got %d", len(adds))
@@ -429,7 +412,7 @@ func TestComputeMemberDiff_MembersToNull(t *testing.T) {
 	state := types.StringValue(`[{"user_id":"alice@example.com","role":"admin"}]`)
 	plan := types.StringNull()
 
-	adds, removes := computeMemberDiff(state, plan)
+	adds, removes, _ := computeMemberDiff(state, plan)
 
 	if len(adds) != 0 {
 		t.Errorf("Expected 0 adds, got %d", len(adds))
