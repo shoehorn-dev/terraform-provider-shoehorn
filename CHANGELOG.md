@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`shoehorn_department`**: manage org chart departments, their parent department and their managers. Needs Shoehorn 0.7.1 or later.
+- **`shoehorn_team_placement`**: put a team in a department or under another team in the org chart, including teams synced from your identity provider. Destroying it moves the team to the top level. Needs Shoehorn 0.7.1 or later.
+- **`shoehorn_organization`**: set the organization name at the top of the org chart. Destroying it clears the name. Needs Shoehorn 0.7.1 or later.
 - **`shoehorn_tenant_settings`**: `security.infrastructure_owner_team` picks the team that owns your cluster infrastructure. It sees infrastructure CVE findings under "My team" and gets Kubernetes upgrade and infrastructure update notifications.
 - **`shoehorn_notification_subscription`** resource: Manages a notification subscription that routes platform events to a channel for a team or user
   - Attributes: `scope`, `scope_id`, `name`, `enabled`, `event_types`, `min_severity`, `entity_filter`, `channel_type`, `cadence`, `cadence_config`
