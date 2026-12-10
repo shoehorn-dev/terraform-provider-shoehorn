@@ -150,6 +150,8 @@ func (p *ShoehornProvider) Resources(_ context.Context) []func() resource.Resour
 	return []func() resource.Resource{
 		resources.NewTeamResource,
 		resources.NewDepartmentResource,
+		resources.NewTeamPlacementResource,
+		resources.NewOrganizationResource,
 		resources.NewEntityResource,
 		resources.NewFeatureFlagResource,
 		resources.NewTenantSettingsResource,

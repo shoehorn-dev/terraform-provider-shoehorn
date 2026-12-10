@@ -10,7 +10,7 @@ description: |-
 
 Manages a department in the Shoehorn org chart. A department groups teams and other departments and has managers, but no members of its own. Needs Shoehorn 0.7.1 or later.
 
-The API key needs the `admin:update` scope. Placing teams in a department is done in the org chart.
+The API key needs the `admin:update` scope. Put teams in a department with [`shoehorn_team_placement`](team_placement.md).
 
 Deleting a department moves what was inside it up one level: its teams and sub-departments aren't deleted.
 
