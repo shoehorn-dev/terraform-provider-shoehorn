@@ -3,15 +3,17 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Terraform Registry](https://img.shields.io/badge/Terraform-Registry-blueviolet)](https://registry.terraform.io/providers/shoehorn-dev/shoehorn/latest)
 
-Terraform provider for managing [Shoehorn](https://shoehorn.dev) Intelligent Developer Platform resources as code.
+Terraform provider for managing [Shoehorn](https://shoehorn.dev) internal developer platform resources as code.
 
 ## Features
 
 - **Catalog Entities** - Define services, libraries, APIs, and infrastructure as code with full metadata (links, relations, licenses, interfaces)
 - **Teams** - Manage teams with members and role assignments
+- **Org Chart** - Manage departments, place teams in them, and set the organization name
 - **Feature Flags** - Toggle feature flags across environments
-- **Tenant Settings** - Configure portal branding, appearance, hidden pages, and forge settings
-- **Platform Policies** - Enforce organizational standards and governance
+- **Tenant Settings** - Configure branding, appearance, hidden pages, Forge settings, and the team that owns your cluster infrastructure
+- **Platform Policies** - Turn the two configurable policies, governance auto-actions and API key expiration, on or off
+- **Notification Subscriptions** - Send platform events to Slack, a webhook, email, or the in-app inbox for a team or a user
 - **API Keys** - Provision API keys for service-to-service authentication
 - **User Roles** - Assign RBAC roles to users
 - **Group Role Mappings** - Map IdP groups to Cerbos roles so group members inherit permissions
@@ -25,7 +27,7 @@ Terraform provider for managing [Shoehorn](https://shoehorn.dev) Intelligent Dev
 ## Requirements
 
 - [Terraform](https://developer.hashicorp.com/terraform/downloads) >= 1.0
-- [Go](https://golang.org/doc/install) >= 1.21 (to build the provider plugin)
+- [Go](https://golang.org/doc/install) >= 1.27 (to build the provider plugin)
 - A running Shoehorn instance with an API key
 
 ## Installation
@@ -37,7 +39,7 @@ terraform {
   required_providers {
     shoehorn = {
       source  = "shoehorn-dev/shoehorn"
-      version = "~> 0.1"
+      version = "~> 0.3"
     }
   }
 }
@@ -55,8 +57,8 @@ go build -o terraform-provider-shoehorn
 
 # Install to local plugin directory
 # Linux/macOS:
-mkdir -p ~/.terraform.d/plugins/registry.terraform.io/shoehorn-dev/shoehorn/0.1.0/$(go env GOOS)_$(go env GOARCH)
-cp terraform-provider-shoehorn ~/.terraform.d/plugins/registry.terraform.io/shoehorn-dev/shoehorn/0.1.0/$(go env GOOS)_$(go env GOARCH)/
+mkdir -p ~/.terraform.d/plugins/registry.terraform.io/shoehorn-dev/shoehorn/0.3.0/$(go env GOOS)_$(go env GOARCH)
+cp terraform-provider-shoehorn ~/.terraform.d/plugins/registry.terraform.io/shoehorn-dev/shoehorn/0.3.0/$(go env GOOS)_$(go env GOARCH)/
 
 # Windows: Use a dev_overrides block in your .terraformrc (see Development section below)
 ```
@@ -119,7 +121,7 @@ terraform {
   required_providers {
     shoehorn = {
       source  = "shoehorn-dev/shoehorn"
-      version = "~> 0.1"
+      version = "~> 0.3"
     }
   }
 }
@@ -230,7 +232,7 @@ resource "shoehorn_entity" "payments" {
 | `type` | String | Yes | Entity type: `service`, `library`, `api`, `website`, `resource`, `system`, `component` |
 | `description` | String | No | Description of the entity |
 | `entity_lifecycle` | String | No | Lifecycle stage: `experimental`, `production`, `deprecated` |
-| `tier` | String | No | Service tier: `critical`, `gold`, `silver`, `bronze`, `tier1`-`tier4` |
+| `tier` | String | No | Criticality: `critical`, `high`, `medium`, `low`. The older `platinum`, `gold`, `silver` and `bronze` are still accepted. |
 | `owner` | String | No | Owner team slug |
 | `tags` | Set of String | No | Tags for categorization |
 | `links` | JSON String | No | Array of `{name, url, icon}` objects. Icons: `github`, `grafana`, `docs`, `api`, `slack`, `jira`, etc. |
@@ -271,6 +273,8 @@ resource "shoehorn_team" "backend" {
 
 **Computed**: `id`, `is_active`, `member_count`, `created_at`, `updated_at`
 
+Changing a member's role needs Shoehorn 0.7.1 or later. Set team managers in Shoehorn, not through `manager_user_ids` in `metadata`. The provider doesn't read it back, Shoehorn ignores changes to it, and the provider warns when your configuration sets it.
+
 ### shoehorn_department
 
 Manages a department in the org chart. Needs Shoehorn 0.7.1 or later.
@@ -292,35 +296,78 @@ resource "shoehorn_department" "platform" {
 
 **Computed**: `id`
 
+### shoehorn_team_placement
+
+Puts a team in a department, or under another team, in the org chart. Works for teams synced from your identity provider too. Destroying it moves the team to the top level. Needs Shoehorn 0.7.1 or later.
+
+```hcl
+resource "shoehorn_team_placement" "checkout" {
+  team_id       = shoehorn_team.checkout.id
+  department_id = shoehorn_department.engineering.id
+}
+
+resource "shoehorn_team_placement" "payments" {
+  team_id        = shoehorn_team.payments.id
+  parent_team_id = shoehorn_team.checkout.id
+}
+```
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `team_id` | String | Yes | The team to place |
+| `department_id` | String | No | The department the team sits in |
+| `parent_team_id` | String | No | The team this one sits under. It belongs to that team's department. |
+
+Leave out both `department_id` and `parent_team_id` to put the team at the top level.
+
+**Computed**: `id` (the team's id)
+
+### shoehorn_organization
+
+Sets the organization name shown at the top of the org chart. Destroying it clears the name. Needs Shoehorn 0.7.1 or later.
+
+```hcl
+resource "shoehorn_organization" "this" {
+  name = "Acme"
+}
+```
+
 ### shoehorn_tenant_settings
 
-Manages portal branding and appearance (singleton per tenant).
+Manages branding, appearance and tenant-wide settings. There's one per tenant.
 
 ```hcl
 resource "shoehorn_tenant_settings" "main" {
-  platform_name        = "Acme Developer Portal"
-  platform_description = "Internal developer portal for Acme Corp"
-  company_name         = "Acme Corp"
-  primary_color        = "#3b82f6"
-  default_theme        = "system"
-  hidden_pages         = ["forge", "insights"]
+  platform_name             = "Acme Developer Platform"
+  platform_name_color_light = "#2870a4"
+  platform_name_color_dark  = "#8ec9f0"
+  primary_color             = "#3b82f6"
+  logo_url                  = "https://cdn.example.com/logo.png"
+  logo_url_dark             = "https://cdn.example.com/logo-white.png"
+  default_theme             = "system"
+  hidden_pages              = ["forge", "insights"]
 
-  forge {
+  forge = {
     allowed_orgs = ["my-org", "my-other-org"]
     default_org  = "my-org"
+  }
+
+  security = {
+    infrastructure_owner_team = "platform"
   }
 }
 ```
 
+`hidden_pages` hides pages from users who aren't admins. `security.infrastructure_owner_team` is the team that sees infrastructure CVE findings under "My team" and gets Kubernetes upgrade and infrastructure update notifications. `platform_description` and `company_name` are deprecated and do nothing.
+
 ### shoehorn_platform_policy
 
-Configures platform governance policies. Policies are pre-seeded and cannot be created or destroyed - Terraform only manages their `enabled` and `enforcement` state.
+Turns a platform policy on or off. Two policies can be changed: `governance-auto-actions` and `api-key-expiration`. Every other policy is always on, and the provider rejects it at plan.
 
 ```hcl
-resource "shoehorn_platform_policy" "require_docs" {
-  key         = "required-entity-docs"
-  enabled     = true
-  enforcement = "warning"
+resource "shoehorn_platform_policy" "api_key_expiry" {
+  key     = "api-key-expiration"
+  enabled = true
 }
 ```
 
@@ -343,9 +390,9 @@ Provisions API keys for service-to-service authentication.
 
 ```hcl
 resource "shoehorn_api_key" "ci" {
-  name       = "CI Pipeline Key"
-  expires_in = "90d"
-  scopes     = ["catalog:read"]
+  name            = "CI Pipeline Key"
+  expires_in_days = 90
+  scopes          = ["catalog:read"]
 }
 
 output "api_key" {
@@ -353,6 +400,8 @@ output "api_key" {
   sensitive = true
 }
 ```
+
+A key can only grant scopes its creator holds. The [resource docs](https://registry.terraform.io/providers/shoehorn-dev/shoehorn/latest/docs/resources/api_key) list the valid scopes.
 
 ### shoehorn_integration
 
@@ -384,6 +433,30 @@ output "agent_token" {
   sensitive = true
 }
 ```
+
+### shoehorn_notification_subscription
+
+Sends platform events to a channel for a team or a user.
+
+```hcl
+resource "shoehorn_notification_subscription" "team_cve_slack" {
+  scope    = "team"
+  scope_id = shoehorn_team.platform.id
+
+  name         = "Platform CVE alerts"
+  event_types  = ["security.cve"]
+  min_severity = "warning"
+  cadence      = "realtime"
+
+  channel_type = "slack"
+  slack {
+    mode       = "webhook"
+    url_secret = "secret://slack-platform-webhook"
+  }
+}
+```
+
+Channel settings go in a `slack`, `webhook` or `email` block that matches `channel_type`. `inapp` needs no block. Channel secrets take a `secret://NAME` or `env://VAR` reference only, so no plain secret lands in Terraform state. Changing `scope`, `scope_id` or `channel_type` replaces the subscription.
 
 ### shoehorn_user_role
 
@@ -450,46 +523,48 @@ resource "shoehorn_governance_action" "update_docs" {
 
 ### shoehorn_forge_mold
 
-Defines a forge workflow template with input schemas and actions.
+Defines a Forge workflow template with an input form and actions. Use an admin API key: from Shoehorn 0.7.1, a personal access token can create a mold but may be refused when publishing it, and can't delete one.
 
 ```hcl
-resource "shoehorn_forge_mold" "new_service" {
-  slug        = "create-microservice"
-  name        = "Create Microservice"
-  description = "Scaffold a new Go microservice with CI/CD pipeline"
+resource "shoehorn_forge_mold" "github_repo" {
+  slug        = "create-github-repo"
+  name        = "Create GitHub repository"
+  description = "An empty repository with branch protection"
   version     = "1.0.0"
   visibility  = "tenant"
-  category    = "scaffolding"
-  tags        = ["go", "microservice", "cicd"]
+  category    = "repository"
+  tags        = ["github", "repository"]
 
   schema_json = jsonencode({
+    type = "object"
     properties = {
-      service_name = { type = "string", description = "Service name" }
-      team         = { type = "string", description = "Owning team" }
+      name = { type = "string", title = "Repository name" }
     }
-    required = ["service_name", "team"]
+    required = ["name"]
   })
 
-  actions {
-    action  = "create-repo"
-    label   = "Create Repository"
-    primary = true
-  }
+  actions = [
+    {
+      action  = "github.repo.create"
+      label   = "Create repository"
+      primary = true
+    }
+  ]
 }
 ```
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | `slug` | String | Yes | Unique slug identifier. Forces replacement if changed. |
-| `name` | String | No | Display name for the mold |
+| `name` | String | Yes | Display name for the mold |
+| `version` | String | Yes | Version, such as `1.0.0`. Forces replacement if changed. |
+| `visibility` | String | Yes | `public`, `tenant` or `private` |
+| `category` | String | Yes | Category, such as `repository` |
+| `schema_json` | JSON String | Yes | The input form as JSON Schema. Shoehorn refuses a mold without one. |
+| `actions` | List of objects | Yes | Each with `action`, `label`, and optional `description` and `primary` |
 | `description` | String | No | Description of what the mold does |
-| `version` | String | No | Semantic version string |
-| `visibility` | String | No | Visibility scope (e.g., `tenant`) |
-| `category` | String | No | Category for organization (e.g., `scaffolding`) |
-| `schema_json` | JSON String | No | JSON Schema defining the mold's input parameters |
-| `defaults_json` | JSON String | No | Default values for schema properties |
-| `actions` | Block List | No | Action blocks with `action`, `label`, and `primary` attributes |
-| `tags` | Set of String | No | Tags for categorization |
+| `defaults_json` | JSON String | No | Default values for the form |
+| `tags` | List of String | No | Tags for categorization |
 | `icon` | String | No | Icon identifier |
 
 **Computed**: `id`, `published`, `created_at`, `updated_at`
@@ -498,36 +573,42 @@ resource "shoehorn_forge_mold" "new_service" {
 
 ### shoehorn_forge_approval_policy
 
-Configures a multi-step approval workflow for forge operations.
+Configures a multi-step approval workflow for Forge actions or molds. Needs an admin API key with the `forge:admin` scope, which personal access tokens can't hold.
 
 ```hcl
-resource "shoehorn_forge_approval_policy" "production_deploy" {
-  name        = "Production Deployment Approval"
-  description = "Requires team lead and SRE approval for production deployments"
+resource "shoehorn_forge_approval_policy" "production" {
+  name        = "Production changes"
+  description = "Platform lead signs off, then one person from security"
   enabled     = true
 
-  steps {
-    step        = 1
-    name        = "Team Lead Review"
-    approvers   = ["lead@example.com"]
-    require_all = true
-  }
+  # What the policy applies to: these actions, the molds in mold_slugs, or both.
+  actions = ["github.repo.create"]
 
-  steps {
-    step        = 2
-    name        = "SRE Approval"
-    approvers   = ["sre-oncall@example.com", "sre-lead@example.com"]
-    require_all = false
-  }
+  steps = [
+    {
+      name           = "Platform lead"
+      approvers      = ["alice@example.com", "bob@example.com"]
+      required_count = 1
+    },
+    {
+      name           = "Security"
+      approvers      = ["carol@example.com", "dave@example.com"]
+      required_count = 1
+    }
+  ]
 }
 ```
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | `name` | String | Yes | Policy name |
+| `steps` | List of objects | Yes | Approval steps in order, each with `name`, `approvers`, and optional `description` and `required_count` (0 means everyone must approve) |
+| `actions` | List of String | No | Forge actions the policy applies to, such as `github.repo.create` |
+| `mold_slugs` | List of String | No | Molds the policy applies to |
 | `description` | String | No | Description of the approval policy |
 | `enabled` | Boolean | No | Whether the policy is active |
-| `steps` | Block List | No | Approval steps, each with `step` (order), `name`, `approvers` (list of emails), and `require_all` (boolean) |
+
+Set `actions`, `mold_slugs`, or both. A policy with neither, or with an empty list, fails at plan.
 
 **Computed**: `id`, `created_at`, `updated_at`
 
@@ -561,7 +642,7 @@ resource "shoehorn_marketplace_installation" "cost_tracker" {
 
 ## Data Sources
 
-All resources have corresponding data sources for reading existing state:
+Data sources read what already exists in Shoehorn:
 
 ```hcl
 # List all entities
@@ -591,7 +672,7 @@ data "shoehorn_users" "all" {}
 # List all IdP groups with role mappings
 data "shoehorn_groups" "all" {}
 
-# List governance actions (filterable by priority and status)
+# List governance actions (filter by priority, status, entity, source, assignee, overdue or closed)
 data "shoehorn_governance_actions" "critical" {
   priority = "critical"
   status   = "open"
@@ -626,8 +707,20 @@ terraform import shoehorn_team.platform platform-engineering
 # Import tenant settings (singleton, use any ID)
 terraform import shoehorn_tenant_settings.main singleton
 
+# Import a department by id
+terraform import shoehorn_department.engineering <department-uuid>
+
+# Import a team's place in the org chart by the team's id
+terraform import shoehorn_team_placement.checkout <team-uuid>
+
+# Import the organization name
+terraform import shoehorn_organization.this organization
+
 # Import a platform policy by key
-terraform import shoehorn_platform_policy.require_docs required-entity-docs
+terraform import shoehorn_platform_policy.api_key_expiry api-key-expiration
+
+# Import a notification subscription (format: scope/scope_id/id)
+terraform import shoehorn_notification_subscription.team_cve_slack team/<scope_id>/<subscription_id>
 
 # Import a group role mapping (format: group_name:role_name)
 terraform import shoehorn_group_role_mapping.example "team-developer-platform:entity:editor"
