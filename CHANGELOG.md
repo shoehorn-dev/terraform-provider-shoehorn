@@ -7,11 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`shoehorn_department`**: manage org chart departments, their parent department and their managers. Needs Shoehorn 0.7.1 or later.
+- **`shoehorn_team_placement`**: put a team in a department or under another team in the org chart, including teams synced from your identity provider. Destroying it moves the team to the top level. Needs Shoehorn 0.7.1 or later.
+- **`shoehorn_organization`**: set the organization name at the top of the org chart. Destroying it clears the name. Needs Shoehorn 0.7.1 or later.
+
 ### Changed
 
 - **`shoehorn_forge_mold`**: use an admin-managed API key. From Shoehorn 0.7.1, a personal access token on Forge does only what its owner's roles allow, so it can create a mold and then be refused when publishing it, and it can't delete a mold.
 - **`shoehorn_forge_mold`**: `schema_json` is required. Shoehorn refuses a mold without an input schema, so a configuration without it could never apply. If you imported a mold and left `schema_json` out, add it before upgrading. The example now includes one.
-- **`shoehorn_platform_policy`**: only the two policies you can change, `governance-auto-actions` and `api-key-expiration`, are accepted. A protection that's always on, like `audit-logging`, or one Shoehorn 0.7.0 removed, now fails at plan and says why. Remove those from your configuration before upgrading.
 
 ### Fixed
 
@@ -20,6 +25,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Provider**: an `api_key` or `host` that comes from a resource created in the same apply no longer fails the plan with "Missing API Key". Planning goes on, and the provider connects once the value exists. This is what the Kubernetes module's single-apply install with a bootstrap key needs.
 - **`shoehorn_notification_subscription`**: a subscription with one channel block failed validation, asking for the other channels' settings ("Must set a configuration value for the slack.mode attribute"). Each channel now checks only its own block, and a block that doesn't match `channel_type` is refused with a clear message.
 - **`shoehorn_forge_approval_policy`**: every create failed, because Shoehorn needs to know what a policy applies to and the resource had no argument for it. Set `actions`, `mold_slugs`, or both. A policy with neither now fails at plan, and so does an empty list. Reading a policy back failed too, on the format of its timestamps. An update now keeps the policy's priority, auto-approve time and the conditions Terraform has no argument for.
+
+## [0.3.0] - 2026-11-27
+
+### Added
+
+- **`shoehorn_tenant_settings`**: `security.infrastructure_owner_team` picks the team that owns your cluster infrastructure. It sees infrastructure CVE findings under "My team" and gets Kubernetes upgrade and infrastructure update notifications.
+- **`shoehorn_tenant_settings`**: `logo_url_dark` sets a separate header logo for dark theme. Dark theme falls back to `logo_url` when it's unset. `platform_name_color_light` and `platform_name_color_dark` set the color of the platform name in each theme.
+- **Docs**: every resource and data source now has a docs page and an example. The `shoehorn_forge_approval_policy` docs say it needs an admin API key with the `forge:admin` scope, which personal access tokens can't hold.
+
+### Changed
+
+- **`shoehorn_platform_policy`**: only the two policies you can change, `governance-auto-actions` and `api-key-expiration`, are accepted. A protection that's always on, like `audit-logging`, or one Shoehorn 0.7.0 removed, now fails at plan and says why. Remove those from your configuration before upgrading.
+
+### Fixed
+
 - **`shoehorn_user_role`**: removing a role failed with "not found", and Shoehorn turned down every new assignment. Both work against Shoehorn 0.7.0.
 - **`shoehorn_api_key`**: the example asked for `entities:read`, which isn't a scope, so copying it failed. It now uses `catalog:read`, and the `scopes` docs list the valid scopes and explain that a key can only grant scopes its creator holds.
 - **`shoehorn_notification_subscription`**: the examples used event types that never fire. They now use `security.cve`, `k8s.workload.unhealthy` and `k8s.workload.oom_kill`.
@@ -27,24 +47,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`shoehorn_api_key`**: the documented example used `expires_in = "90d"`, which the resource never accepted, so copying it failed at `terraform validate`. The example and the resource docs now use `expires_in_days = 90`.
 - **`shoehorn_k8s_agent`**: `terraform destroy` no longer fails when the agent is already gone. Shoehorn 0.7.0 made the agent delete tenant-scoped, so it answers 404 where it previously deleted unconditionally. Destroying twice, or destroying after the cluster was removed elsewhere, errored out and left the resource stuck in state. A 404 is now treated as success, matching every other resource in the provider. Any other failure still surfaces as an error.
 
-### Added
-
-- **`shoehorn_department`**: manage org chart departments, their parent department and their managers. Needs Shoehorn 0.7.1 or later.
-- **`shoehorn_team_placement`**: put a team in a department or under another team in the org chart, including teams synced from your identity provider. Destroying it moves the team to the top level. Needs Shoehorn 0.7.1 or later.
-- **`shoehorn_organization`**: set the organization name at the top of the org chart. Destroying it clears the name. Needs Shoehorn 0.7.1 or later.
-- **`shoehorn_tenant_settings`**: `security.infrastructure_owner_team` picks the team that owns your cluster infrastructure. It sees infrastructure CVE findings under "My team" and gets Kubernetes upgrade and infrastructure update notifications.
-- **`shoehorn_notification_subscription`** resource: Manages a notification subscription that routes platform events to a channel for a team or user
-  - Attributes: `scope`, `scope_id`, `name`, `enabled`, `event_types`, `min_severity`, `entity_filter`, `channel_type`, `cadence`, `cadence_config`
-  - Typed nested blocks `slack`, `webhook`, and `email` for channel config; `inapp` needs no block
-  - Channel secrets accept a `secret://NAME` or `env://VAR` reference only. A literal secret is rejected at plan time so no plaintext lands in Terraform state
-  - `scope`, `scope_id`, and `channel_type` force replacement
-  - Import via `terraform import` using the form `scope/scope_id/id`
-- **Client APIs**: `CreateNotificationSubscription`, `ListNotificationSubscriptions`, `UpdateNotificationSubscription`, `DeleteNotificationSubscription`
-- **`shoehorn_tenant_settings`**: `logo_url_dark` sets a separate header logo for dark theme. Dark theme falls back to `logo_url` when it's unset. `platform_name_color_light` and `platform_name_color_dark` set the color of the platform name in each theme.
-
 ### Deprecated
 
 - **`shoehorn_tenant_settings`**: `platform_description` and `company_name` no longer do anything. Shoehorn stopped using them, and the provider no longer sends them. Remove them from your configuration and use `platform_name` for the name shown in the header.
+
+### Security
+
+- Fixed known vulnerabilities in Go and in the gRPC and networking libraries the provider uses.
+
+## [0.2.3] - 2026-06-30
+
+### Added
+
+- **`shoehorn_notification_subscription`**: manages a notification subscription that sends platform events to a channel for a team or a user.
+  - Arguments: `scope`, `scope_id`, `name`, `enabled`, `event_types`, `min_severity`, `entity_filter`, `channel_type`, `cadence`, `cadence_config`
+  - Channel settings go in a `slack`, `webhook` or `email` block. `inapp` needs no block.
+  - Channel secrets take a `secret://NAME` or `env://VAR` reference only. A plain secret is refused at plan, so it never lands in Terraform state.
+  - Changing `scope`, `scope_id` or `channel_type` replaces the subscription.
+  - Import with `terraform import` and an ID of the form `scope/scope_id/id`.
+- **`shoehorn_governance_actions`**: filter by `assigned_to` (a user or a team) and by `closed` (resolved, dismissed or won't fix).
+
+## [0.2.2] - 2026-05-07
+
+### Added
+
+- **`shoehorn_forge_mold`**: manage Forge molds.
+- **`shoehorn_forge_approval_policy`**: manage Forge approval policies and their approval steps.
+- **`shoehorn_marketplace_installation`**: install marketplace items and manage their configuration.
+- **`shoehorn_governance_action`**: manage governance actions.
+- **Data sources**: `shoehorn_forge_molds`, `shoehorn_marketplace_items`, `shoehorn_gitops_resources` and `shoehorn_governance_actions`.
+- **`shoehorn_tenant_settings`**: `hidden_pages` hides pages from users who aren't admins, and the `forge` block sets which GitHub organizations Forge templates can use (`allowed_orgs`) and the default one (`default_org`).
+- **Docs**: how to configure the provider in a module that manages no Shoehorn resources.
+
+### Fixed
+
+- **`shoehorn_team`**: an empty `display_name` or `description` no longer shows a diff on every plan.
+- **`shoehorn_k8s_agent`**: an agent registered without an expiry date no longer fails the apply with an inconsistent result.
+
+## [0.2.1] - 2026-03-27
+
+### Fixed
+
+- **`shoehorn_team`**: creating a team whose slug is already taken now says so, and tells you how to import it, instead of failing with a generic error.
+- **`shoehorn_team`**: members set when a team is created were lost, and the apply failed with "inconsistent result after apply". They're now kept.
 
 ## [0.2.0] - 2026-03-22
 
@@ -131,7 +176,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Retry logic** with 3 attempts for EOF, connection reset, and 5xx errors
 - 197+ unit tests with full CRUD lifecycle coverage
 
-[Unreleased]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.2.3...v0.3.0
+[0.2.3]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/releases/tag/v0.1.0
