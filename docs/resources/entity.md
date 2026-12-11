@@ -67,7 +67,7 @@ resource "shoehorn_entity" "payments_service" {
 - `owner` (String) The owner team slug for the entity.
 - `relations` (String) JSON-encoded array of relations. Each relation has type (depends_on, calls, etc.), target (type:id), and optional via.
 - `tags` (Set of String) Tags for the entity.
-- `tier` (String) The tier of the entity (e.g., tier1, tier2, tier3).
+- `tier` (String) Service criticality: critical, high, medium, or low. Legacy metal aliases (platinum/gold/silver/bronze) are also accepted.
 
 ### Read-Only
 
