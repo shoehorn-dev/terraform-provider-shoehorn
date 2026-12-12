@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`shoehorn_notification_subscription`**: a subscription with one channel block failed validation, asking for the other channels' settings ("Must set a configuration value for the slack.mode attribute"). Each channel now checks only its own block, and a block that doesn't match `channel_type` is refused with a clear message.
 - **`shoehorn_forge_approval_policy`**: every create failed, because Shoehorn needs to know what a policy applies to and the resource had no argument for it. Set `actions`, `mold_slugs`, or both. A policy with neither now fails at plan, and so does an empty list. Reading a policy back failed too, on the format of its timestamps. An update now keeps the policy's priority, auto-approve time and the conditions Terraform has no argument for.
 
+### Security
+
+- **Provider**: built with Go 1.27.5 (was 1.27.4) and golang.org/x/net 0.64.0, which fix four Go vulnerabilities reachable from the provider, in `net/http`, `encoding/json` and host-name (IDNA) handling.
+
 ## [0.3.0] - 2026-11-27
 
 ### Added
