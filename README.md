@@ -475,8 +475,8 @@ Assigns RBAC roles to users.
 
 ```hcl
 resource "shoehorn_user_role" "admin" {
-  user_id = "user-abc-123"
-  role    = "admin"
+  user_id = "3f2b6c1e-8a4d-4f7b-9c2e-5d1a7b9e0c34"
+  role    = "tenant:admin"
 }
 ```
 

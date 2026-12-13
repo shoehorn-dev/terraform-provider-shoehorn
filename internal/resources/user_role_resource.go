@@ -61,7 +61,7 @@ func (r *UserRoleResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				},
 			},
 			"role": schema.StringAttribute{
-				Description: "The role to assign to the user (e.g., admin, editor, viewer).",
+				Description: "The role to assign to the user (for example `tenant:admin` or `entity:viewer`).",
 				Required:    true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),

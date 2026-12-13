@@ -15,8 +15,8 @@ Manages a Shoehorn user role assignment. Creates a role binding between a user a
 ```terraform
 # Assign a role to a user
 resource "shoehorn_user_role" "admin_user" {
-  user_id = "user-abc-123"
-  role    = "admin"
+  user_id = "3f2b6c1e-8a4d-4f7b-9c2e-5d1a7b9e0c34"
+  role    = "tenant:admin"
 }
 ```
 
@@ -25,7 +25,7 @@ resource "shoehorn_user_role" "admin_user" {
 
 ### Required
 
-- `role` (String) The role to assign to the user (e.g., admin, editor, viewer).
+- `role` (String) The role to assign to the user (for example `tenant:admin` or `entity:viewer`).
 - `user_id` (String) The ID of the user to assign the role to.
 
 ### Read-Only
