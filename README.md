@@ -96,6 +96,17 @@ provider "shoehorn" {
 }
 ```
 
+### Scopes the API key needs
+
+Use an admin-managed API key, not a personal access token.
+
+Scopes come in families (`catalog`, `forge`, `admin` and others), each with `read`, `write` and `admin`.
+
+- **Create and update** need the family's `write` scope: `catalog:write` for `shoehorn_entity`, `forge:write` for `shoehorn_forge_mold`.
+- **Destroy** needs the family's `admin` scope: `catalog:admin` to delete an entity, `forge:admin` to delete a mold. A key with only `write` can't delete. This applies to `terraform destroy` and to removing a resource from your configuration.
+- **`shoehorn_notification_subscription`** needs `catalog:write` and `admin:write`.
+- **`shoehorn_forge_approval_policy`** needs `forge:admin`.
+
 ### Configuring the provider when no resources are managed
 
 The provider validates `host` and `api_key` at init time, before any resource
