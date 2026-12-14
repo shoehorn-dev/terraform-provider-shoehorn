@@ -49,7 +49,7 @@ func (r *IntegrationResource) Metadata(_ context.Context, req resource.MetadataR
 
 func (r *IntegrationResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manages a Shoehorn external integration (GitHub, Slack, AWS, Kubernetes).",
+		Description: "Manages a Shoehorn external integration, such as GitHub.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the integration.",
@@ -63,7 +63,7 @@ func (r *IntegrationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Required:    true,
 			},
 			"type": schema.StringAttribute{
-				Description: "The integration type (github, slack, aws, kubernetes).",
+				Description: "The integration type. `github` is the type Shoehorn accepts; it refuses `slack`, `aws` and `kubernetes`.",
 				Required:    true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),

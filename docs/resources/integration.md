@@ -3,12 +3,12 @@
 page_title: "shoehorn_integration Resource - terraform-provider-shoehorn"
 subcategory: ""
 description: |-
-  Manages a Shoehorn external integration (GitHub, Slack, AWS, Kubernetes).
+  Manages a Shoehorn external integration, such as GitHub.
 ---
 
 # shoehorn_integration (Resource)
 
-Manages a Shoehorn external integration (GitHub, Slack, AWS, Kubernetes).
+Manages a Shoehorn external integration, such as GitHub.
 
 ## Example Usage
 
@@ -36,7 +36,7 @@ variable "github_token" {
 
 - `config_json` (String, Sensitive) The integration configuration as a JSON string. Sensitive fields (tokens, secrets) will be masked on read.
 - `name` (String) The name of the integration.
-- `type` (String) The integration type (github, slack, aws, kubernetes).
+- `type` (String) The integration type. `github` is the type Shoehorn accepts; it refuses `slack`, `aws` and `kubernetes`.
 
 ### Optional
 
