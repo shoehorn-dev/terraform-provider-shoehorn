@@ -22,7 +22,7 @@ func TestListGitOpsResources_Success(t *testing.T) {
 					"id": "res-1", "cluster_id": "prod-east", "tool": "argocd",
 					"namespace": "argocd", "name": "my-app", "kind": "Application",
 					"sync_status": "Synced", "health_status": "Healthy",
-					"source_url": "https://github.com/org/repo", "revision": "abc123",
+					"source_url": "https://github.com/org/repo", "source_path": "apps/checkout/overlays/prod", "revision": "abc123",
 					"target_revision": "main", "auto_sync": true, "suspended": false,
 					"entity_id": "ent-1", "entity_name": "my-service", "owner_team": "platform",
 					"last_synced_at": "2025-06-01T10:00:00Z",
@@ -75,6 +75,12 @@ func TestListGitOpsResources_Success(t *testing.T) {
 	}
 	if resources[0].HealthStatus != "Healthy" {
 		t.Errorf("resources[0].HealthStatus = %q, want %q", resources[0].HealthStatus, "Healthy")
+	}
+	if resources[0].SourcePath != "apps/checkout/overlays/prod" {
+		t.Errorf("resources[0].SourcePath = %q, want %q", resources[0].SourcePath, "apps/checkout/overlays/prod")
+	}
+	if resources[1].SourcePath != "" {
+		t.Errorf("resources[1].SourcePath = %q, want empty when the platform sends none", resources[1].SourcePath)
 	}
 	if resources[0].SourceURL != "https://github.com/org/repo" {
 		t.Errorf("resources[0].SourceURL = %q, want %q", resources[0].SourceURL, "https://github.com/org/repo")
