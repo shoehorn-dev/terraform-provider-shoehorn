@@ -80,7 +80,7 @@ func (d *GitOpsResourcesDataSource) Schema(_ context.Context, _ datasource.Schem
 				Optional:    true,
 			},
 			"total": schema.Int64Attribute{
-				Description: "Total number of resources matching the filters.",
+				Description: "Number of resources matching the filters. Every page is read, so this is the length of `resources`.",
 				Computed:    true,
 			},
 			"resources": schema.ListNestedAttribute{

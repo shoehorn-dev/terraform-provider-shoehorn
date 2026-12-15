@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strconv"
 )
 
 // GovernanceAction represents a governance action item in the Shoehorn platform.
@@ -74,12 +75,11 @@ type governanceActionCreateResponse struct {
 	Message string `json:"message"`
 }
 
-// ListGovernanceActions retrieves governance actions with optional filters.
+// ListGovernanceActions retrieves every governance action matching the
+// filters, reading all pages (the API pages by limit and offset).
 func (c *Client) ListGovernanceActions(ctx context.Context, filters *GovernanceActionFilters) ([]GovernanceAction, int, error) {
-	path := "/api/v1/governance/actions"
-
+	params := url.Values{}
 	if filters != nil {
-		params := url.Values{}
 		if filters.EntityID != "" {
 			params.Set("entity_id", filters.EntityID)
 		}
@@ -103,22 +103,29 @@ func (c *Client) ListGovernanceActions(ctx context.Context, filters *GovernanceA
 		if filters.Closed != nil && *filters.Closed {
 			params.Set("closed", "true")
 		}
-		if encoded := params.Encode(); encoded != "" {
-			path += "?" + encoded
+	}
+	params.Set("limit", strconv.Itoa(listPageSize))
+
+	var all []GovernanceAction
+	total := 0
+	for page := 0; page < maxListPages; page++ {
+		params.Set("offset", strconv.Itoa(len(all)))
+		body, err := c.Get(ctx, "/api/v1/governance/actions?"+params.Encode())
+		if err != nil {
+			return nil, 0, fmt.Errorf("list governance actions: %w", err)
+		}
+		var resp governanceActionListResponse
+		if err := json.Unmarshal(body, &resp); err != nil {
+			return nil, 0, fmt.Errorf("unmarshal governance actions response: %w", err)
+		}
+		total = resp.Total
+		all = append(all, resp.Actions...)
+		if len(resp.Actions) == 0 || len(all) >= resp.Total {
+			break
 		}
 	}
 
-	body, err := c.Get(ctx, path)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list governance actions: %w", err)
-	}
-
-	var resp governanceActionListResponse
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, 0, fmt.Errorf("unmarshal governance actions response: %w", err)
-	}
-
-	return resp.Actions, resp.Total, nil
+	return all, total, nil
 }
 
 // GetGovernanceAction retrieves a governance action by ID.
