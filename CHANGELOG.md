@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`shoehorn_gitops_resources`**: `total` was always 0, and only the first 50 resources came back. The data source now reads every page, and `total` is the number of resources returned.
+- **`shoehorn_governance_actions`**: only the first 50 actions came back. The data source now reads every page.
 - **`shoehorn_team`**: changing a member's role in `members` never applied. The apply reported success, the role stayed the same, and the next plan showed the change again. It now applies, which needs Shoehorn 0.7.1 or later. On an older Shoehorn the apply fails and says what to do instead.
 - **`shoehorn_team`**: a team whose managers were changed in Shoehorn showed a `metadata` diff on every plan, and applying it could undo the change. The provider no longer reads `manager_user_ids` back from Shoehorn. From Shoehorn 0.7.1, Shoehorn ignores changes to it in `metadata`, and the provider warns when your configuration tries.
 - **Provider**: an `api_key` or `host` that comes from a resource created in the same apply no longer fails the plan with "Missing API Key". Planning goes on, and the provider connects once the value exists. This is what the Kubernetes module's single-apply install with a bootstrap key needs.

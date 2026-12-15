@@ -415,3 +415,80 @@ func TestGetGitOpsStats_ServerError(t *testing.T) {
 		t.Fatal("GetGitOpsStats() expected error for 500 response, got nil")
 	}
 }
+
+// The API pages by cursor and sends no total: every page is read and the
+// count is the number of resources.
+func TestListGitOpsResources_ReadsEveryPageAndCountsThem(t *testing.T) {
+	var cursors []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := r.URL.Query().Get("cursor")
+		cursors = append(cursors, c)
+		if r.URL.Query().Get("limit") != "100" {
+			t.Errorf("limit = %q, want 100", r.URL.Query().Get("limit"))
+		}
+		w.WriteHeader(http.StatusOK)
+		if c == "" {
+			_, _ = w.Write([]byte(`{"resources":[{"id":"g1"},{"id":"g2"}],"next_cursor":"c2"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"resources":[{"id":"g3"}],"next_cursor":""}`))
+	}))
+	defer server.Close()
+
+	c := NewClient(server.URL, "key", 30*time.Second)
+	resources, total, err := c.ListGitOpsResources(context.Background(), ListGitOpsResourcesParams{Tool: "argocd"})
+	if err != nil {
+		t.Fatalf("ListGitOpsResources() error = %v", err)
+	}
+	if len(resources) != 3 || total != 3 || resources[2].ID != "g3" {
+		t.Fatalf("got %d resources, total %d; want 3 and 3", len(resources), total)
+	}
+	if len(cursors) != 2 || cursors[1] != "c2" {
+		t.Fatalf("cursors sent = %v, want \"\" then c2", cursors)
+	}
+}
+
+func TestListGitOpsResources_StopsAtThePageCap(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"resources":[{"id":"g"}],"next_cursor":"again"}`))
+	}))
+	defer server.Close()
+
+	c := NewClient(server.URL, "key", 30*time.Second)
+	if _, _, err := c.ListGitOpsResources(context.Background(), ListGitOpsResourcesParams{}); err != nil {
+		t.Fatalf("ListGitOpsResources() error = %v", err)
+	}
+	if calls != maxListPages {
+		t.Fatalf("made %d requests, want the cap of %d", calls, maxListPages)
+	}
+}
+
+func TestListGovernanceActions_ReadsEveryPage(t *testing.T) {
+	var offsets []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o := r.URL.Query().Get("offset")
+		offsets = append(offsets, o)
+		w.WriteHeader(http.StatusOK)
+		if o == "0" {
+			_, _ = w.Write([]byte(`{"actions":[{"id":"a1"},{"id":"a2"}],"total":3}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"actions":[{"id":"a3"}],"total":3}`))
+	}))
+	defer server.Close()
+
+	c := NewClient(server.URL, "key", 30*time.Second)
+	actions, total, err := c.ListGovernanceActions(context.Background(), &GovernanceActionFilters{Status: "open"})
+	if err != nil {
+		t.Fatalf("ListGovernanceActions() error = %v", err)
+	}
+	if len(actions) != 3 || total != 3 {
+		t.Fatalf("got %d actions, total %d; want 3 and 3", len(actions), total)
+	}
+	if len(offsets) != 2 || offsets[1] != "2" {
+		t.Fatalf("offsets sent = %v, want 0 then 2", offsets)
+	}
+}

@@ -39,7 +39,7 @@ output "argocd_apps" {
 ### Read-Only
 
 - `resources` (Attributes List) The list of GitOps resources. (see [below for nested schema](#nestedatt--resources))
-- `total` (Number) Total number of resources matching the filters.
+- `total` (Number) Number of resources matching the filters. Every page is read, so this is the length of `resources`.
 
 <a id="nestedatt--resources"></a>
 ### Nested Schema for `resources`

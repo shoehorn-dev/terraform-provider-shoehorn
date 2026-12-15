@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strconv"
 )
 
 // GitOpsResource represents a GitOps resource (Application, Kustomization, HelmRelease, etc.)
@@ -52,21 +53,30 @@ type ListGitOpsResourcesParams struct {
 	HealthStatus string
 }
 
-// gitOpsListResponse wraps the list response from /api/v1/operations/gitops.
+// gitOpsListResponse wraps one page of /api/v1/operations/gitops. The API
+// pages by cursor and sends no total.
 type gitOpsListResponse struct {
-	Resources []GitOpsResource `json:"resources"`
-	Total     int              `json:"total"`
+	Resources  []GitOpsResource `json:"resources"`
+	NextCursor string           `json:"next_cursor"`
 }
+
+// List calls read every page. listPageSize is the rows asked for per request
+// (the platform's lists take up to 200), and maxListPages stops a server that
+// never ends its pages.
+const (
+	listPageSize = 100
+	maxListPages = 200
+)
 
 // gitOpsResourceResponse wraps a single resource response.
 type gitOpsResourceResponse struct {
 	Resource GitOpsResource `json:"resource"`
 }
 
-// ListGitOpsResources retrieves GitOps resources with optional filters.
+// ListGitOpsResources retrieves every GitOps resource matching the filters,
+// reading all pages. The count returned is the number of resources: the API
+// sends no total of its own.
 func (c *Client) ListGitOpsResources(ctx context.Context, params ListGitOpsResourcesParams) ([]GitOpsResource, int, error) {
-	path := "/api/v1/operations/gitops"
-
 	q := url.Values{}
 	if params.ClusterID != "" {
 		q.Set("cluster_id", params.ClusterID)
@@ -80,21 +90,25 @@ func (c *Client) ListGitOpsResources(ctx context.Context, params ListGitOpsResou
 	if params.HealthStatus != "" {
 		q.Set("health_status", params.HealthStatus)
 	}
-	if encoded := q.Encode(); encoded != "" {
-		path += "?" + encoded
-	}
+	q.Set("limit", strconv.Itoa(listPageSize))
 
-	body, err := c.Get(ctx, path)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list gitops resources: %w", err)
+	var all []GitOpsResource
+	for page := 0; page < maxListPages; page++ {
+		body, err := c.Get(ctx, "/api/v1/operations/gitops?"+q.Encode())
+		if err != nil {
+			return nil, 0, fmt.Errorf("list gitops resources: %w", err)
+		}
+		var resp gitOpsListResponse
+		if err := json.Unmarshal(body, &resp); err != nil {
+			return nil, 0, fmt.Errorf("unmarshal gitops resources response: %w", err)
+		}
+		all = append(all, resp.Resources...)
+		if resp.NextCursor == "" || len(resp.Resources) == 0 {
+			break
+		}
+		q.Set("cursor", resp.NextCursor)
 	}
-
-	var resp gitOpsListResponse
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, 0, fmt.Errorf("unmarshal gitops resources response: %w", err)
-	}
-
-	return resp.Resources, resp.Total, nil
+	return all, len(all), nil
 }
 
 // GetGitOpsResource retrieves a single GitOps resource by ID.
