@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`shoehorn_department`**: manage org chart departments, their parent department and their managers. Needs Shoehorn 0.7.1 or later.
 - **`shoehorn_team_placement`**: put a team in a department or under another team in the org chart, including teams synced from your identity provider. Destroying it moves the team to the top level. Needs Shoehorn 0.7.1 or later.
+- **`shoehorn_gitops_resources`**: each resource has `source_path`, the path inside the source repository its app is built from. It's empty until your Shoehorn platform and agent report it.
 - **`shoehorn_organization`**: set the organization name at the top of the org chart. Destroying it clears the name. Needs Shoehorn 0.7.1 or later.
 
 ### Changed

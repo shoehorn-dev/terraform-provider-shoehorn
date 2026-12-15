@@ -20,12 +20,12 @@ type GitOpsResourcesDataSource struct {
 
 // GitOpsResourcesDataSourceModel describes the data source data model.
 type GitOpsResourcesDataSourceModel struct {
-	ClusterID    types.String           `tfsdk:"cluster_id"`
-	Tool         types.String           `tfsdk:"tool"`
-	SyncStatus   types.String           `tfsdk:"sync_status"`
-	HealthStatus types.String           `tfsdk:"health_status"`
-	Total        types.Int64            `tfsdk:"total"`
-	Resources    []GitOpsResourceModel  `tfsdk:"resources"`
+	ClusterID    types.String          `tfsdk:"cluster_id"`
+	Tool         types.String          `tfsdk:"tool"`
+	SyncStatus   types.String          `tfsdk:"sync_status"`
+	HealthStatus types.String          `tfsdk:"health_status"`
+	Total        types.Int64           `tfsdk:"total"`
+	Resources    []GitOpsResourceModel `tfsdk:"resources"`
 }
 
 // GitOpsResourceModel describes a single GitOps resource.
@@ -39,6 +39,7 @@ type GitOpsResourceModel struct {
 	SyncStatus     types.String `tfsdk:"sync_status"`
 	HealthStatus   types.String `tfsdk:"health_status"`
 	SourceURL      types.String `tfsdk:"source_url"`
+	SourcePath     types.String `tfsdk:"source_path"`
 	Revision       types.String `tfsdk:"revision"`
 	TargetRevision types.String `tfsdk:"target_revision"`
 	AutoSync       types.Bool   `tfsdk:"auto_sync"`
@@ -121,6 +122,10 @@ func (d *GitOpsResourcesDataSource) Schema(_ context.Context, _ datasource.Schem
 						},
 						"source_url": schema.StringAttribute{
 							Description: "The Git source URL.",
+							Computed:    true,
+						},
+						"source_path": schema.StringAttribute{
+							Description: "The path inside the source repository the app is built from. Empty for a Helm repository chart, the repository root, or a Shoehorn platform or agent that doesn't report it.",
 							Computed:    true,
 						},
 						"revision": schema.StringAttribute{
@@ -227,6 +232,7 @@ func (d *GitOpsResourcesDataSource) Read(ctx context.Context, req datasource.Rea
 			SyncStatus:     types.StringValue(r.SyncStatus),
 			HealthStatus:   types.StringValue(r.HealthStatus),
 			SourceURL:      types.StringValue(r.SourceURL),
+			SourcePath:     types.StringValue(r.SourcePath),
 			Revision:       types.StringValue(r.Revision),
 			TargetRevision: types.StringValue(r.TargetRevision),
 			AutoSync:       types.BoolValue(r.AutoSync),

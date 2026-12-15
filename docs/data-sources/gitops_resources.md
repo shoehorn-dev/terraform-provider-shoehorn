@@ -58,6 +58,7 @@ Read-Only:
 - `namespace` (String) The Kubernetes namespace.
 - `owner_team` (String) The owning team.
 - `revision` (String) The current revision (commit SHA or tag).
+- `source_path` (String) The path inside the source repository the app is built from. Empty for a Helm repository chart, the repository root, or a Shoehorn platform or agent that doesn't report it.
 - `source_url` (String) The Git source URL.
 - `suspended` (Boolean) Whether the resource is suspended.
 - `sync_status` (String) The sync status of the resource.

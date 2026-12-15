@@ -19,6 +19,7 @@ type GitOpsResource struct {
 	SyncStatus     string `json:"sync_status"`
 	HealthStatus   string `json:"health_status"`
 	SourceURL      string `json:"source_url,omitempty"`
+	SourcePath     string `json:"source_path,omitempty"`
 	Revision       string `json:"revision,omitempty"`
 	TargetRevision string `json:"target_revision,omitempty"`
 	AutoSync       bool   `json:"auto_sync"`
