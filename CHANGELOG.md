@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
 ### Added
 
 - **`shoehorn_department`**: manage org chart departments, their parent department and their managers. Needs Shoehorn 0.7.1 or later.
@@ -183,7 +185,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Retry logic** with 3 attempts for EOF, connection reset, and 5xx errors
 - 197+ unit tests with full CRUD lifecycle coverage
 
-[Unreleased]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/shoehorn-dev/terraform-provider-shoehorn/compare/v0.2.1...v0.2.2
