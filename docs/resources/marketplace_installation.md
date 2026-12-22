@@ -3,12 +3,12 @@
 page_title: "shoehorn_marketplace_installation Resource - terraform-provider-shoehorn"
 subcategory: ""
 description: |-
-  Manages a Shoehorn marketplace item installation.
+  Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote.
 ---
 
 # shoehorn_marketplace_installation (Resource)
 
-Manages a Shoehorn marketplace item installation.
+Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote.
 
 ## Example Usage
 
@@ -33,7 +33,7 @@ resource "shoehorn_marketplace_installation" "example" {
 
 ### Optional
 
-- `config_json` (String, Sensitive) The addon configuration as a JSON string.
+- `config_json` (String, Sensitive) The addon configuration as a JSON string. Leave out the addon's secret fields: from Shoehorn 0.8.0 they are refused here. Set each one with `shoehorn_addon_secret`.
 - `enabled` (Boolean) Whether the marketplace item is enabled.
 
 ### Read-Only

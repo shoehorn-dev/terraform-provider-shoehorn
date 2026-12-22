@@ -164,6 +164,7 @@ func (p *ShoehornProvider) Resources(_ context.Context) []func() resource.Resour
 		resources.NewForgeMoldResource,
 		resources.NewForgeApprovalPolicyResource,
 		resources.NewMarketplaceInstallationResource,
+		resources.NewAddonSecretResource,
 		resources.NewGovernanceActionResource,
 		resources.NewNotificationSubscriptionResource,
 	}

@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,6 +63,18 @@ func TestMarketplaceInstallationResource_Schema_ConfigJSONIsSensitive(t *testing
 	}
 	if !attr.IsSensitive() {
 		t.Error("config_json should be sensitive")
+	}
+}
+
+// Shoehorn 0.8.0 refuses secret fields in config_json; the description says where they go.
+func TestMarketplaceInstallationResource_ConfigJSONPointsAtAddonSecret(t *testing.T) {
+	r := NewMarketplaceInstallationResource()
+	resp := &resource.SchemaResponse{}
+	r.Schema(context.Background(), resource.SchemaRequest{}, resp)
+
+	desc := resp.Schema.Attributes["config_json"].GetDescription()
+	if !strings.Contains(desc, "shoehorn_addon_secret") {
+		t.Errorf("config_json description should point at shoehorn_addon_secret: %q", desc)
 	}
 }
 

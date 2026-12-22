@@ -15,6 +15,13 @@ import (
 // when a practitioner omits them.
 func validateResourceConfig(t *testing.T, typeName string, attrs map[string]tftypes.Value) []string {
 	t.Helper()
+	return validateResourceConfigFrom(t, typeName, attrs, nil)
+}
+
+// validateResourceConfigFrom is validateResourceConfig as a Terraform with the given client
+// capabilities sends it. Nil is a Terraform before 1.11, which can't take write-only values.
+func validateResourceConfigFrom(t *testing.T, typeName string, attrs map[string]tftypes.Value, caps *tfprotov6.ValidateResourceConfigClientCapabilities) []string {
+	t.Helper()
 	ctx := context.Background()
 
 	srv, err := testAccProtoV6ProviderFactories()["shoehorn"]()
@@ -52,7 +59,7 @@ func validateResourceConfig(t *testing.T, typeName string, attrs map[string]tfty
 	if err != nil {
 		t.Fatalf("encode config: %v", err)
 	}
-	resp, err := srv.ValidateResourceConfig(ctx, &tfprotov6.ValidateResourceConfigRequest{TypeName: typeName, Config: &dv})
+	resp, err := srv.ValidateResourceConfig(ctx, &tfprotov6.ValidateResourceConfigRequest{TypeName: typeName, Config: &dv, ClientCapabilities: caps})
 	if err != nil {
 		t.Fatalf("ValidateResourceConfig: %v", err)
 	}
@@ -210,6 +217,48 @@ func TestForgeApprovalPolicy_ValidateConfig_NeedsACondition(t *testing.T) {
 				return
 			}
 			if len(errs) == 0 || !strings.Contains(strings.Join(errs, " | "), tt.wantErr) {
+				t.Errorf("errors %v do not mention %q", errs, tt.wantErr)
+			}
+		})
+	}
+}
+
+// value_wo works from Terraform 1.11; an older Terraform is told so, and can still use value.
+func TestAddonSecret_ValidateConfig_ByTerraformVersion(t *testing.T) {
+	const res = "shoehorn_addon_secret"
+	tf111 := &tfprotov6.ValidateResourceConfigClientCapabilities{WriteOnlyAttributesAllowed: true}
+	base := func(add map[string]tftypes.Value) map[string]tftypes.Value {
+		attrs := map[string]tftypes.Value{"addon_slug": str("jira-sync"), "key": str("api_token")}
+		for k, v := range add {
+			attrs[k] = v
+		}
+		return attrs
+	}
+	version := func(n int) tftypes.Value { return tftypes.NewValue(tftypes.Number, n) }
+
+	tests := []struct {
+		name    string
+		attrs   map[string]tftypes.Value
+		caps    *tfprotov6.ValidateResourceConfigClientCapabilities
+		wantErr string
+	}{
+		{"value on Terraform 1.11", base(map[string]tftypes.Value{"value": str("s3cret")}), tf111, ""},
+		{"value on an older Terraform", base(map[string]tftypes.Value{"value": str("s3cret")}), nil, ""},
+		{"value_wo on Terraform 1.11", base(map[string]tftypes.Value{"value_wo": str("s3cret"), "value_wo_version": version(1)}), tf111, ""},
+		{"value_wo on an older Terraform", base(map[string]tftypes.Value{"value_wo": str("s3cret"), "value_wo_version": version(1)}), nil, "1.11"},
+		{"no value", base(nil), tf111, "Set `value` or `value_wo`"},
+		{"a bad key", map[string]tftypes.Value{"addon_slug": str("jira-sync"), "key": str("../x"), "value": str("v")}, tf111, "Invalid Secret Key"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			errs := validateResourceConfigFrom(t, res, tt.attrs, tt.caps)
+			if tt.wantErr == "" {
+				if len(errs) > 0 {
+					t.Fatalf("expected a valid config, got: %v", errs)
+				}
+				return
+			}
+			if !strings.Contains(strings.Join(errs, " | "), tt.wantErr) {
 				t.Errorf("errors %v do not mention %q", errs, tt.wantErr)
 			}
 		})

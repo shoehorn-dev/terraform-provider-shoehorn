@@ -51,7 +51,8 @@ func (r *MarketplaceInstallationResource) Metadata(_ context.Context, req resour
 
 func (r *MarketplaceInstallationResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manages a Shoehorn marketplace item installation.",
+		Description: "Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. " +
+			"From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the installation.",
@@ -74,9 +75,10 @@ func (r *MarketplaceInstallationResource) Schema(_ context.Context, _ resource.S
 				Default:     booldefault.StaticBool(true),
 			},
 			"config_json": schema.StringAttribute{
-				Description: "The addon configuration as a JSON string.",
-				Optional:    true,
-				Sensitive:   true,
+				Description: "The addon configuration as a JSON string. Leave out the addon's secret fields: " +
+					"from Shoehorn 0.8.0 they are refused here. Set each one with `shoehorn_addon_secret`.",
+				Optional:  true,
+				Sensitive: true,
 			},
 			"kind": schema.StringAttribute{
 				Description: "The marketplace item kind.",

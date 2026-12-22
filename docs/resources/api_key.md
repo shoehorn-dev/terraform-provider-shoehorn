@@ -15,9 +15,9 @@ Manages a Shoehorn API key. The raw key is only available on creation and stored
 ```terraform
 # Create an API key for service-to-service authentication
 resource "shoehorn_api_key" "ci_pipeline" {
-  name       = "CI Pipeline Key"
+  name            = "CI Pipeline Key"
   expires_in_days = 90
-  scopes     = ["catalog:read"]
+  scopes          = ["catalog:read"]
 }
 
 # The raw key is only available after creation

@@ -23,6 +23,7 @@ Terraform provider for managing [Shoehorn](https://shoehorn.dev) internal develo
 - **Forge Molds** - Define workflow templates as code with input schemas and actions
 - **Forge Approval Policies** - Configure multi-step approval workflows for forge operations
 - **Marketplace Installations** - Install and configure marketplace addons
+- **Addon Secrets** - Set the secrets an installed addon needs, such as an API token, with the option to keep them out of Terraform state
 
 ## Requirements
 
@@ -106,6 +107,7 @@ Scopes come in families (`catalog`, `forge`, `admin` and others), each with `rea
 - **Destroy** needs the family's `admin` scope: `catalog:admin` to delete an entity, `forge:admin` to delete a mold. A key with only `write` can't delete. This applies to `terraform destroy` and to removing a resource from your configuration.
 - **`shoehorn_notification_subscription`** needs `catalog:write` and `admin:write`.
 - **`shoehorn_forge_approval_policy`** needs `forge:admin`.
+- **`shoehorn_addon_secret`** needs `marketplace:write`, for destroy too.
 
 ### Configuring the provider when no resources are managed
 
@@ -645,11 +647,38 @@ resource "shoehorn_marketplace_installation" "cost_tracker" {
 |------|------|----------|-------------|
 | `slug` | String | Yes | Marketplace addon slug. Forces replacement if changed. |
 | `enabled` | Boolean | No | Whether the installation is active |
-| `config_json` | JSON String | No | Addon-specific configuration as JSON |
+| `config_json` | JSON String | No | Addon-specific configuration as JSON. From Shoehorn 0.8.0, the addon's secret fields are refused here: set them with `shoehorn_addon_secret`. |
 
 **Computed**: `id`, `created_at`, `updated_at`
 
 **Import by slug**: `terraform import shoehorn_marketplace_installation.example <slug>`
+
+### shoehorn_addon_secret
+
+Sets one secret of an installed addon, such as an API token. Shoehorn stores it encrypted and never returns it. Needs Shoehorn 0.8.0 or later.
+
+```hcl
+resource "shoehorn_addon_secret" "jira_api_token" {
+  addon_slug       = shoehorn_marketplace_installation.jira.slug
+  key              = "jira_api_token"
+  value_wo         = var.jira_api_token # Terraform 1.11 or later; never saved in state
+  value_wo_version = 1                  # raise it whenever the token changes
+}
+```
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `addon_slug` | String | Yes | The installed addon. Reference the installation's `slug` so Terraform installs it first. Forces replacement if changed. |
+| `key` | String | Yes | A secret the addon declares. Forces replacement if changed. |
+| `value` | String | No | The value, saved in state. For Terraform before 1.11. |
+| `value_wo` | String | No | The value, never saved in plan or state. Needs Terraform 1.11 or later. |
+| `value_wo_version` | Number | With `value_wo` | Change it to send `value_wo` again. |
+
+Set `value` or `value_wo`, not both. Shoehorn never returns a secret's value: Terraform can't see a value changed outside Terraform, but it notices a deleted secret and sets it again.
+
+**Computed**: `id`
+
+**Import**: `terraform import shoehorn_addon_secret.example <addon_slug>/<key>`
 
 ## Data Sources
 
@@ -747,6 +776,9 @@ terraform import shoehorn_forge_approval_policy.example policy-abc-123
 
 # Import a marketplace installation by slug
 terraform import shoehorn_marketplace_installation.example cost-tracker
+
+# Import an addon secret (format: addon_slug/key)
+terraform import shoehorn_addon_secret.jira_api_token jira-sync/jira_api_token
 ```
 
 ## Development
