@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/shoehorn-dev/terraform-provider-shoehorn/internal/client"
@@ -208,5 +209,127 @@ func TestMapMarketplaceInstallationToState_ClearsOptionalFields(t *testing.T) {
 	}
 	if !state.InstalledBy.IsNull() {
 		t.Errorf("InstalledBy should be null when API returns empty, got %q", state.InstalledBy.ValueString())
+	}
+}
+
+// From Shoehorn 0.8.0 the installation says whether the addon runs and how its last sync failed.
+func TestMarketplaceInstallationResource_Schema_HasStatusAttributes(t *testing.T) {
+	r := NewMarketplaceInstallationResource()
+	resp := &resource.SchemaResponse{}
+	r.Schema(context.Background(), resource.SchemaRequest{}, resp)
+
+	for _, name := range []string{"addon_status", "last_sync_reason"} {
+		attr, ok := resp.Schema.Attributes[name]
+		if !ok {
+			t.Errorf("schema missing attribute %q", name)
+			continue
+		}
+		if !attr.IsComputed() || attr.IsRequired() || attr.IsOptional() {
+			t.Errorf("%s should be computed only", name)
+		}
+		if attr.GetDescription() == "" {
+			t.Errorf("%s has no description", name)
+		}
+	}
+}
+
+func TestMapMarketplaceInstallationToState_Status(t *testing.T) {
+	state := &MarketplaceInstallationResourceModel{
+		AddonStatus:    types.StringValue("running"),
+		LastSyncReason: types.StringValue("threw"),
+	}
+	mapMarketplaceInstallationToState(&client.MarketplaceInstallation{
+		ID: "inst-1", Slug: "jira-sync", Enabled: true, AddonStatus: "switched_off", LastSyncReason: "timed_out",
+	}, state)
+	if state.AddonStatus.ValueString() != "switched_off" || state.LastSyncReason.ValueString() != "timed_out" {
+		t.Errorf("addon_status %q, last_sync_reason %q; want switched_off and timed_out", state.AddonStatus.ValueString(), state.LastSyncReason.ValueString())
+	}
+
+	// A widget, an older Shoehorn, or a sync that went fine: nothing to say.
+	mapMarketplaceInstallationToState(&client.MarketplaceInstallation{ID: "inst-1", Slug: "jira-sync", Enabled: true}, state)
+	if !state.AddonStatus.IsNull() || !state.LastSyncReason.IsNull() {
+		t.Errorf("addon_status %v and last_sync_reason %v should be null when the API says nothing", state.AddonStatus, state.LastSyncReason)
+	}
+}
+
+// An addon that is installed but didn't load is a warning, with the reason when the API gives one:
+// the apply did what was asked, and the addon still doesn't run.
+func TestAddonLoadWarning(t *testing.T) {
+	for name, tc := range map[string]struct {
+		installation client.MarketplaceInstallation
+		warns        bool
+		wantInDetail []string
+	}{
+		"the install answer says why": {
+			client.MarketplaceInstallation{Slug: "jira-sync", LoadError: "SyntaxError: unexpected token in addon.js:41"},
+			true, []string{`"jira-sync"`, "SyntaxError: unexpected token in addon.js:41", "shoehorn addon status jira-sync"},
+		},
+		"the stored status is error, with the last error": {
+			client.MarketplaceInstallation{Slug: "jira-sync", AddonStatus: "error", LastError: "This addon needs Shoehorn 0.9.0 or later. This is 0.8.0."},
+			true, []string{"This addon needs Shoehorn 0.9.0 or later. This is 0.8.0."},
+		},
+		"the stored status is error and the reason isn't shown to this key": {
+			client.MarketplaceInstallation{Slug: "jira-sync", AddonStatus: "error"},
+			true, []string{`"jira-sync"`, "shoehorn addon status jira-sync"},
+		},
+		"running":      {client.MarketplaceInstallation{Slug: "jira-sync", AddonStatus: "running"}, false, nil},
+		"stopped":      {client.MarketplaceInstallation{Slug: "jira-sync", AddonStatus: "stopped"}, false, nil},
+		"switched off": {client.MarketplaceInstallation{Slug: "jira-sync", AddonStatus: "switched_off"}, false, nil},
+		"a last error on an addon that runs": {
+			client.MarketplaceInstallation{Slug: "jira-sync", AddonStatus: "running", LastError: "Jira answered 401"}, false, nil,
+		},
+		"an older Shoehorn": {client.MarketplaceInstallation{Slug: "jira-sync"}, false, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			summary, detail, warns := addonLoadWarning(&tc.installation)
+			if warns != tc.warns {
+				t.Fatalf("warns = %v, want %v (%q)", warns, tc.warns, detail)
+			}
+			if !warns {
+				if summary != "" || detail != "" {
+					t.Errorf("no warning, but summary %q and detail %q", summary, detail)
+				}
+				return
+			}
+			if summary == "" {
+				t.Error("a warning needs a summary")
+			}
+			for _, want := range tc.wantInDetail {
+				if !strings.Contains(detail, want) {
+					t.Errorf("detail %q, want %q in it", detail, want)
+				}
+			}
+			if strings.Contains(detail, ": .") || strings.Contains(detail, ":  ") {
+				t.Errorf("detail %q has an empty reason in it", detail)
+			}
+		})
+	}
+}
+
+// The warning reaches the apply's diagnostics: from the answer at hand, or from the install that
+// came before a config save, whose answer has no slug in it.
+func TestWarnWhenNotLoaded(t *testing.T) {
+	var diags diag.Diagnostics
+	warnWhenNotLoaded(&diags, "jira-sync", &client.MarketplaceInstallation{Slug: "jira-sync", AddonStatus: "running"}, "")
+	if len(diags) != 0 {
+		t.Fatalf("a running addon gave %v", diags)
+	}
+
+	warnWhenNotLoaded(&diags, "jira-sync", &client.MarketplaceInstallation{}, "SyntaxError in addon.js:41")
+	if diags.WarningsCount() != 1 || diags.HasError() {
+		t.Fatalf("diagnostics = %v, want one warning and no error", diags)
+	}
+	detail := diags[0].Detail()
+	for _, want := range []string{`"jira-sync"`, "SyntaxError in addon.js:41", "shoehorn addon status jira-sync"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("detail %q, want %q in it", detail, want)
+		}
+	}
+
+	// The newer answer wins over the earlier one.
+	diags = nil
+	warnWhenNotLoaded(&diags, "jira-sync", &client.MarketplaceInstallation{LoadError: "config: base_url is required"}, "SyntaxError in addon.js:41")
+	if diags.WarningsCount() != 1 || !strings.Contains(diags[0].Detail(), "base_url is required") || strings.Contains(diags[0].Detail(), "SyntaxError") {
+		t.Errorf("diagnostics = %v, want the config save's reason only", diags)
 	}
 }

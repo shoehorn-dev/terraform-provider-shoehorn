@@ -282,28 +282,62 @@ func TestUpdateMarketplaceItemConfig_Success(t *testing.T) {
 			t.Errorf("config[webhook_url] = %v, want %q", config["webhook_url"], "https://hooks.slack.com/new")
 		}
 
+		// Shoehorn 0.8.0 answers with whether the addon loaded, and nothing of the installation. The
+		// fake here answered a whole installation, which no Shoehorn sends, and so the test passed
+		// while a real create failed (API-1).
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"id": "inst-001", "itemSlug": "slack-notifier", "itemKind": "addon",
-			"itemVersion": "1.2.0", "enabled": true,
-			"config":    map[string]interface{}{"webhook_url": "https://hooks.slack.com/new"},
-			"updatedAt": "2025-06-01T14:00:00Z",
-		})
+		json.NewEncoder(w).Encode(map[string]interface{}{"loaded": false, "loadError": "SyntaxError in addon.js:41"})
 	}))
 	defer server.Close()
 
 	c := NewClient(server.URL, "key", 30*time.Second)
-	inst, err := c.UpdateMarketplaceItemConfig(context.Background(), "slack-notifier", map[string]interface{}{
+	load, err := c.UpdateMarketplaceItemConfig(context.Background(), "slack-notifier", map[string]interface{}{
 		"webhook_url": "https://hooks.slack.com/new",
 	})
 	if err != nil {
 		t.Fatalf("UpdateMarketplaceItemConfig() error = %v", err)
 	}
-	if inst.ID != "inst-001" {
-		t.Errorf("ID = %q, want %q", inst.ID, "inst-001")
+	if load.Loaded || load.LoadError != "SyntaxError in addon.js:41" {
+		t.Errorf("load = %+v, want not loaded and why", load)
 	}
-	if inst.Config["webhook_url"] != "https://hooks.slack.com/new" {
-		t.Errorf("Config[webhook_url] = %v, want %q", inst.Config["webhook_url"], "https://hooks.slack.com/new")
+}
+
+// What a config save answers, by Shoehorn version: 0.8.0 says whether the addon loaded, and
+// earlier ones answer 204 without a body.
+func TestUpdateMarketplaceItemConfig_Answers(t *testing.T) {
+	cases := map[string]struct {
+		status int
+		body   string
+		want   MarketplaceLoad
+		fails  bool
+	}{
+		"loaded":           {http.StatusOK, `{"loaded":true}`, MarketplaceLoad{Loaded: true}, false},
+		"a widget":         {http.StatusOK, `{}`, MarketplaceLoad{}, false},
+		"before 0.8.0":     {http.StatusNoContent, ``, MarketplaceLoad{}, false},
+		"only white space": {http.StatusOK, "\n", MarketplaceLoad{}, false},
+		"not JSON":         {http.StatusOK, `<html>`, MarketplaceLoad{}, true},
+		"refused":          {http.StatusUnprocessableEntity, `{"error":{"code":"INVALID_CONFIG","message":"base_url is required"}}`, MarketplaceLoad{}, true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+
+			load, err := NewClient(server.URL, "key", 30*time.Second).UpdateMarketplaceItemConfig(context.Background(), "jira-sync", map[string]interface{}{})
+
+			if tc.fails {
+				if err == nil {
+					t.Fatalf("load = %+v, want an error", load)
+				}
+				return
+			}
+			if err != nil || *load != tc.want {
+				t.Fatalf("load = %+v, %v, want %+v", load, err, tc.want)
+			}
+		})
 	}
 }
 
@@ -423,8 +457,9 @@ func TestMarketplace_Lifecycle(t *testing.T) {
 				inst["config"] = req["config"]
 				inst["updatedAt"] = "2025-06-01T12:00:00Z"
 				installations["test-addon"] = inst
+				// As Shoehorn 0.8.0 answers: whether the addon loaded, and not the installation.
 				w.WriteHeader(http.StatusOK)
-				json.NewEncoder(w).Encode(inst)
+				json.NewEncoder(w).Encode(map[string]interface{}{"loaded": true})
 			} else {
 				w.WriteHeader(http.StatusNotFound)
 			}
@@ -498,12 +533,20 @@ func TestMarketplace_Lifecycle(t *testing.T) {
 	}
 
 	// UPDATE CONFIG
-	updated, err := c.UpdateMarketplaceItemConfig(context.Background(), "test-addon", map[string]interface{}{
+	load, err := c.UpdateMarketplaceItemConfig(context.Background(), "test-addon", map[string]interface{}{
 		"webhook_url": "https://hooks.slack.com/test",
 		"channel":     "#alerts",
 	})
 	if err != nil {
 		t.Fatalf("UPDATE CONFIG failed: %v", err)
+	}
+	if !load.Loaded {
+		t.Errorf("UPDATE CONFIG: load = %+v, want loaded", load)
+	}
+	// The saved config is on the installation, which is read for it.
+	updated, err := c.GetMarketplaceInstallation(context.Background(), "test-addon")
+	if err != nil {
+		t.Fatalf("GET after UPDATE CONFIG failed: %v", err)
 	}
 	if updated.Config["webhook_url"] != "https://hooks.slack.com/test" {
 		t.Errorf("UPDATE CONFIG: Config[webhook_url] = %v, want %q", updated.Config["webhook_url"], "https://hooks.slack.com/test")
@@ -522,5 +565,19 @@ func TestMarketplace_Lifecycle(t *testing.T) {
 	_, err = c.GetMarketplaceInstallation(context.Background(), "test-addon")
 	if err == nil {
 		t.Fatal("GET after UNINSTALL: expected error, got nil")
+	}
+}
+
+// From Shoehorn 0.8.0 an installation says whether the addon runs, why it didn't load and how its
+// last sync failed.
+func TestMarketplaceInstallation_DecodesTheStatusFields(t *testing.T) {
+	var inst MarketplaceInstallation
+	body := `{"id":"i1","itemSlug":"jira-sync","itemKind":"addon","enabled":true,"addonStatus":"error",
+		"lastError":"didn't load","lastSyncReason":"threw","loaded":false,"loadError":"SyntaxError"}`
+	if err := json.Unmarshal([]byte(body), &inst); err != nil {
+		t.Fatal(err)
+	}
+	if inst.AddonStatus != "error" || inst.LastError != "didn't load" || inst.LastSyncReason != "threw" || inst.LoadError != "SyntaxError" {
+		t.Errorf("decoded %+v", inst)
 	}
 }

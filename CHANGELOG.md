@@ -13,7 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`shoehorn_marketplace_installation`**: new read-only `addon_status` and `last_sync_reason`, and a warning when an apply installs or reconfigures an addon that then doesn't load. Needs Shoehorn 0.8.0.
 - **`shoehorn_marketplace_installation`**: from Shoehorn 0.8.0, `config_json` can't hold the addon's secret fields. Move them to `shoehorn_addon_secret`.
+
+### Fixed
+
+- **`shoehorn_marketplace_installation`**: creating one with `config_json` no longer fails with an inconsistent result.
+- **`shoehorn_marketplace_installation`**: `enabled = false` on a new installation now disables it.
+- **`shoehorn_marketplace_installation`**: a `config_json` that isn't a JSON object is refused at plan. It used to fail the apply after the item was installed, and the next apply then replaced the installation.
+- **`shoehorn_marketplace_installation`**: creating one for an item that's already installed now says how to import it.
 
 ## [0.4.0] - 2026-12-16
 

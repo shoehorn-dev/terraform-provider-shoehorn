@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/shoehorn-dev/terraform-provider-shoehorn/internal/client"
@@ -35,9 +37,12 @@ type MarketplaceInstallationResourceModel struct {
 	Kind        types.String `tfsdk:"kind"`
 	Version     types.String `tfsdk:"version"`
 	SyncStatus  types.String `tfsdk:"sync_status"`
-	InstalledBy types.String `tfsdk:"installed_by"`
-	CreatedAt   types.String `tfsdk:"created_at"`
-	UpdatedAt   types.String `tfsdk:"updated_at"`
+	AddonStatus types.String `tfsdk:"addon_status"`
+	// LastSyncReason is how the addon's last sync failed.
+	LastSyncReason types.String `tfsdk:"last_sync_reason"`
+	InstalledBy    types.String `tfsdk:"installed_by"`
+	CreatedAt      types.String `tfsdk:"created_at"`
+	UpdatedAt      types.String `tfsdk:"updated_at"`
 }
 
 // NewMarketplaceInstallationResource creates a new marketplace installation resource.
@@ -77,8 +82,9 @@ func (r *MarketplaceInstallationResource) Schema(_ context.Context, _ resource.S
 			"config_json": schema.StringAttribute{
 				Description: "The addon configuration as a JSON string. Leave out the addon's secret fields: " +
 					"from Shoehorn 0.8.0 they are refused here. Set each one with `shoehorn_addon_secret`.",
-				Optional:  true,
-				Sensitive: true,
+				Optional:   true,
+				Sensitive:  true,
+				Validators: []validator.String{configJSONValidator{}},
 			},
 			"kind": schema.StringAttribute{
 				Description: "The marketplace item kind.",
@@ -90,6 +96,14 @@ func (r *MarketplaceInstallationResource) Schema(_ context.Context, _ resource.S
 			},
 			"sync_status": schema.StringAttribute{
 				Description: "The synchronization status.",
+				Computed:    true,
+			},
+			"addon_status": schema.StringAttribute{
+				Description: "Whether an addon runs: running, error (its newest version or its settings didn't load), stopped, switched_off (its scheduled syncs kept crashing) or loading. Null for a widget or template, and on Shoehorn before 0.8.0.",
+				Computed:    true,
+			},
+			"last_sync_reason": schema.StringAttribute{
+				Description: "How an addon's last sync failed: threw, timed_out, crashed or reported. Null when it was ok or nothing has synced. From Shoehorn 0.8.0.",
 				Computed:    true,
 			},
 			"installed_by": schema.StringAttribute{
@@ -138,13 +152,42 @@ func (r *MarketplaceInstallationResource) Create(ctx context.Context, req resour
 	}
 
 	slug := plan.Slug.ValueString()
+	// What the plan asks for, read before the state below is written from Shoehorn's answers:
+	// mapping an answer onto the plan replaces enabled with what the install made it.
+	disable := !plan.Enabled.IsNull() && !plan.Enabled.IsUnknown() && !plan.Enabled.ValueBool()
+	withConfig := !plan.ConfigJSON.IsNull() && !plan.ConfigJSON.IsUnknown()
+
+	// Read before anything is installed. A config that can't be sent used to fail the apply after
+	// the install, which left a tainted resource: the next apply uninstalled the addon, with its
+	// secrets and its entities, and installed it again.
+	var configMap map[string]interface{}
+	if withConfig {
+		var problem string
+		if configMap, problem = configObject(plan.ConfigJSON.ValueString()); problem != "" {
+			resp.Diagnostics.AddAttributeError(path.Root("config_json"), "Invalid Config JSON", problem)
+			return
+		}
+	}
 
 	// Install the marketplace item
 	installation, err := r.client.InstallMarketplaceItem(ctx, slug)
+	if client.IsAlreadyExists(err) {
+		// Installed outside Terraform, or by an apply whose answer was lost. Terraform doesn't
+		// take over what it didn't make: the way in is an import.
+		resp.Diagnostics.AddError("Marketplace Item Already Installed", fmt.Sprintf(
+			"Marketplace item %q is already installed, and it isn't in the Terraform state. "+
+				"That happens when it was installed outside Terraform, or when an earlier apply installed it and never got the answer. "+
+				"Bring it into the state, then apply again:\n\n  terraform import shoehorn_marketplace_installation.NAME %s\n\n"+
+				"NAME is this resource's name in your configuration.", slug, slug))
+		return
+	}
 	if err != nil {
 		resp.Diagnostics.AddError("Error Installing Marketplace Item", fmt.Sprintf("Could not install marketplace item %q: %s", slug, err))
 		return
 	}
+
+	// Why the addon doesn't run, from the newest answer that says.
+	notLoaded := installation.LoadError
 
 	// Save partial state so Terraform tracks the resource even if subsequent steps fail
 	mapMarketplaceInstallationToState(installation, &plan)
@@ -154,37 +197,42 @@ func (r *MarketplaceInstallationResource) Create(ctx context.Context, req resour
 	}
 
 	// If enabled is false, disable the item after install
-	if !plan.Enabled.IsNull() && !plan.Enabled.IsUnknown() && !plan.Enabled.ValueBool() {
+	if disable {
 		tflog.Debug(ctx, "disabling marketplace item after install", map[string]any{"slug": slug})
 		if err := r.client.DisableMarketplaceItem(ctx, slug); err != nil {
 			resp.Diagnostics.AddError("Error Disabling Marketplace Item", fmt.Sprintf("Could not disable marketplace item %q: %s", slug, err))
 			return
 		}
-		installation.Enabled = false
+		// A disabled addon is asked not to run.
+		notLoaded = ""
 	}
 
 	// If config_json is set, update the config
-	if !plan.ConfigJSON.IsNull() && !plan.ConfigJSON.IsUnknown() {
+	if withConfig {
 		tflog.Debug(ctx, "updating marketplace item config", map[string]any{"slug": slug})
-		var configMap map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.ConfigJSON.ValueString()), &configMap); err != nil {
-			resp.Diagnostics.AddError("Invalid Config JSON", fmt.Sprintf("Could not parse config_json: %s", err))
-			return
-		}
-
-		updated, err := r.client.UpdateMarketplaceItemConfig(ctx, slug, configMap)
+		load, err := r.client.UpdateMarketplaceItemConfig(ctx, slug, configMap)
 		if err != nil {
 			resp.Diagnostics.AddError("Error Updating Marketplace Item Config", fmt.Sprintf("Could not update config for marketplace item %q: %s", slug, err))
 			return
 		}
-		installation = updated
+		// An addon that needs its settings fails to load at install and loads now. Nothing loads
+		// while it is disabled, and the answer then has no reason.
+		notLoaded = load.LoadError
 	}
 
-	mapMarketplaceInstallationToState(installation, &plan)
-	// Preserve user's config_json to avoid format diffs
-	if !plan.ConfigJSON.IsNull() && !plan.ConfigJSON.IsUnknown() {
-		// keep plan value
+	// Neither a disable nor a config save answers with the installation, so it is read, as an
+	// update reads it. The install's own answer is the installation.
+	if disable || withConfig {
+		installation, err = r.client.GetMarketplaceInstallation(ctx, slug)
+		if err != nil {
+			resp.Diagnostics.AddError("Error Reading Marketplace Installation", fmt.Sprintf("Could not read marketplace installation %q after creating it: %s", slug, err))
+			return
+		}
 	}
+
+	// config_json stays what the plan says: Shoehorn's copy can be formatted differently.
+	mapMarketplaceInstallationToState(installation, &plan)
+	warnWhenNotLoaded(&resp.Diagnostics, slug, installation, notLoaded)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -230,6 +278,17 @@ func (r *MarketplaceInstallationResource) Update(ctx context.Context, req resour
 
 	slug := plan.Slug.ValueString()
 
+	// Read before anything changes, as in Create: a config that can't be sent changes nothing.
+	configChanged := !plan.ConfigJSON.Equal(state.ConfigJSON) && !plan.ConfigJSON.IsNull() && !plan.ConfigJSON.IsUnknown()
+	var configMap map[string]interface{}
+	if configChanged {
+		var problem string
+		if configMap, problem = configObject(plan.ConfigJSON.ValueString()); problem != "" {
+			resp.Diagnostics.AddAttributeError(path.Root("config_json"), "Invalid Config JSON", problem)
+			return
+		}
+	}
+
 	// Toggle enabled/disabled if changed
 	planEnabled := plan.Enabled.ValueBool()
 	stateEnabled := state.Enabled.ValueBool()
@@ -249,13 +308,7 @@ func (r *MarketplaceInstallationResource) Update(ctx context.Context, req resour
 	}
 
 	// Update config if changed
-	if !plan.ConfigJSON.Equal(state.ConfigJSON) && !plan.ConfigJSON.IsNull() && !plan.ConfigJSON.IsUnknown() {
-		var configMap map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.ConfigJSON.ValueString()), &configMap); err != nil {
-			resp.Diagnostics.AddError("Invalid Config JSON", fmt.Sprintf("Could not parse config_json: %s", err))
-			return
-		}
-
+	if configChanged {
 		if _, err := r.client.UpdateMarketplaceItemConfig(ctx, slug, configMap); err != nil {
 			resp.Diagnostics.AddError("Error Updating Marketplace Item Config", fmt.Sprintf("Could not update config for marketplace item %q: %s", slug, err))
 			return
@@ -270,6 +323,7 @@ func (r *MarketplaceInstallationResource) Update(ctx context.Context, req resour
 	}
 
 	mapMarketplaceInstallationToState(installation, &plan)
+	warnWhenNotLoaded(&resp.Diagnostics, slug, installation, "")
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -297,6 +351,35 @@ func (r *MarketplaceInstallationResource) ImportState(ctx context.Context, req r
 	resource.ImportStatePassthroughID(ctx, path.Root("slug"), req, resp)
 }
 
+// configObject reads config_json as the JSON object Shoehorn takes. The problem it returns never
+// repeats the value, which is sensitive: a decoder's own error quotes the text around the fault.
+func configObject(text string) (config map[string]interface{}, problem string) {
+	if err := json.Unmarshal([]byte(text), &config); err != nil || config == nil {
+		return nil, "config_json has to be a JSON object, such as jsonencode({ base_url = \"https://example.com\" }). " +
+			"This value isn't one: it isn't valid JSON, or it is a list, a text, a number or null."
+	}
+	return config, ""
+}
+
+// configJSONValidator refuses a config_json that isn't a JSON object at plan, before any apply
+// has installed something for it.
+type configJSONValidator struct{}
+
+func (configJSONValidator) Description(context.Context) string { return "a JSON object" }
+
+func (v configJSONValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (configJSONValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if _, problem := configObject(req.ConfigValue.ValueString()); problem != "" {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid Config JSON", problem)
+	}
+}
+
 func mapMarketplaceInstallationToState(installation *client.MarketplaceInstallation, state *MarketplaceInstallationResourceModel) {
 	state.ID = types.StringValue(installation.ID)
 	state.Slug = types.StringValue(installation.Slug)
@@ -304,10 +387,45 @@ func mapMarketplaceInstallationToState(installation *client.MarketplaceInstallat
 	state.Kind = stringValueOrNull(installation.Kind)
 	state.Version = stringValueOrNull(installation.Version)
 	state.SyncStatus = stringValueOrNull(installation.SyncStatus)
+	state.AddonStatus = stringValueOrNull(installation.AddonStatus)
+	state.LastSyncReason = stringValueOrNull(installation.LastSyncReason)
 	state.InstalledBy = stringValueOrNull(installation.InstalledBy)
 	state.CreatedAt = stringValueOrNull(installation.CreatedAt)
 	state.UpdatedAt = stringValueOrNull(installation.UpdatedAt)
 
 	// Don't overwrite config_json from API -- preserve user's original JSON to avoid format diffs.
 	// config_json is only written during Create/Update from the plan value.
+}
+
+// addonLoadWarning says when an installed addon doesn't run because it didn't load, and why when
+// the API tells this key. The apply did what was asked, so it is a warning and not an error.
+func addonLoadWarning(installation *client.MarketplaceInstallation) (summary, detail string, warns bool) {
+	if installation.LoadError == "" && installation.AddonStatus != "error" {
+		return "", "", false
+	}
+	reason := installation.LoadError
+	if reason == "" {
+		reason = installation.LastError
+	}
+	detail = fmt.Sprintf("The addon %q is installed and its settings are saved, but it didn't load", installation.Slug)
+	if reason != "" {
+		detail += ": " + reason
+	}
+	detail += fmt.Sprintf(". See its status with: shoehorn addon status %s", installation.Slug)
+	return "Addon installed but not running", detail, true
+}
+
+// warnWhenNotLoaded adds the warning of addonLoadWarning. earlier is a load error from an answer
+// before the one in installation, such as the install that came before a config save.
+func warnWhenNotLoaded(diags *diag.Diagnostics, slug string, installation *client.MarketplaceInstallation, earlier string) {
+	checked := *installation
+	if checked.Slug == "" {
+		checked.Slug = slug
+	}
+	if checked.LoadError == "" {
+		checked.LoadError = earlier
+	}
+	if summary, detail, warns := addonLoadWarning(&checked); warns {
+		diags.AddWarning(summary, detail)
+	}
 }

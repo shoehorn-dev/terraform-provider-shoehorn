@@ -38,10 +38,22 @@ resource "shoehorn_marketplace_installation" "example" {
 
 ### Read-Only
 
+- `addon_status` (String) Whether an addon runs: running, error (its newest version or its settings didn't load), stopped, switched_off (its scheduled syncs kept crashing) or loading. Null for a widget or template, and on Shoehorn before 0.8.0.
 - `created_at` (String) The creation timestamp.
 - `id` (String) The unique identifier of the installation.
 - `installed_by` (String) The user who installed the item.
 - `kind` (String) The marketplace item kind.
+- `last_sync_reason` (String) How an addon's last sync failed: threw, timed_out, crashed or reported. Null when it was ok or nothing has synced. From Shoehorn 0.8.0.
 - `sync_status` (String) The synchronization status.
 - `updated_at` (String) The last update timestamp.
 - `version` (String) The installed version.
+
+## Import
+
+An item that's already installed is imported by its slug. That covers one installed outside Terraform, and one an earlier apply installed without getting the answer:
+
+```shell
+terraform import shoehorn_marketplace_installation.example my-addon
+```
+
+Shoehorn's copy of the configuration isn't read back. The next apply sends the `config_json` in your configuration.
