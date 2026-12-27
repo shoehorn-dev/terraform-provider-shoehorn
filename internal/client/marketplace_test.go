@@ -581,3 +581,79 @@ func TestMarketplaceInstallation_DecodesTheStatusFields(t *testing.T) {
 		t.Errorf("decoded %+v", inst)
 	}
 }
+
+// An addon's settings come back with their numbers as Shoehorn stores them. Decoded as a float64,
+// a long number is rounded, such as an id of 16 digits or more, and the rounded id went into the
+// Terraform state and was compared with the configuration's (review of W5.5, R-1).
+func TestGetMarketplaceInstallation_KeepsTheDigitsOfANumber(t *testing.T) {
+	const stored = `{"guild":1234567890123456789,"ratio":0.12345678901234567891,"name":"x","on":true,"none":null,"list":[1,2.50]}`
+	cases := map[string]struct {
+		config string
+		want   string
+	}{
+		"settings":       {stored, `{"guild":1234567890123456789,"list":[1,2.50],"name":"x","none":null,"on":true,"ratio":0.12345678901234567891}`},
+		"empty settings": {`{}`, `{}`},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"id":"inst-001","itemSlug":"jira-sync","enabled":true,"config":` + tc.config + `}`))
+			}))
+			defer server.Close()
+
+			got, err := NewClient(server.URL, "key", 10*time.Second).GetMarketplaceInstallation(context.Background(), "jira-sync")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Config == nil {
+				t.Fatal("no config, though Shoehorn sent one")
+			}
+			again, err := json.Marshal(got.Config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(again) != tc.want {
+				t.Errorf("config written out again = %s, want %s", again, tc.want)
+			}
+		})
+	}
+}
+
+// No config in the answer, or null, is no config: Shoehorn leaves it out for a key that may read
+// addons and not manage them, and the caller has to be able to tell that from empty settings.
+func TestGetMarketplaceInstallation_NoConfigIsNil(t *testing.T) {
+	for name, body := range map[string]string{
+		"left out": `{"id":"inst-001","itemSlug":"jira-sync","enabled":true}`,
+		"null":     `{"id":"inst-001","itemSlug":"jira-sync","enabled":true,"config":null}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(body))
+			}))
+			defer server.Close()
+
+			got, err := NewClient(server.URL, "key", 10*time.Second).GetMarketplaceInstallation(context.Background(), "jira-sync")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Config != nil {
+				t.Errorf("config = %v, want nil", got.Config)
+			}
+		})
+	}
+}
+
+// Settings that aren't an object are an answer the client can't use, as before.
+func TestGetMarketplaceInstallation_ConfigThatIsNoObjectIsAnError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"inst-001","itemSlug":"jira-sync","config":[1,2]}`))
+	}))
+	defer server.Close()
+
+	if _, err := NewClient(server.URL, "key", 10*time.Second).GetMarketplaceInstallation(context.Background(), "jira-sync"); err == nil {
+		t.Error("no error for a config that is a list")
+	}
+}

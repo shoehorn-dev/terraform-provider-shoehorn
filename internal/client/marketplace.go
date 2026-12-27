@@ -22,19 +22,37 @@ type MarketplaceItem struct {
 	Featured    bool   `json:"featured,omitempty"`
 }
 
+// MarketplaceConfig is an addon's settings as Shoehorn stores them. Its numbers keep their digits
+// (json.Number): decoded as float64, a long number would be rounded, such as an id of 16 digits
+// or more. Nil when
+// Shoehorn sent no settings, which it does for a key that may read addons and not manage them.
+type MarketplaceConfig map[string]interface{}
+
+// UnmarshalJSON decodes the settings with their numbers as written.
+func (c *MarketplaceConfig) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var settings map[string]interface{}
+	if err := decoder.Decode(&settings); err != nil {
+		return err
+	}
+	*c = settings
+	return nil
+}
+
 // MarketplaceInstallation represents an installed marketplace item.
 type MarketplaceInstallation struct {
-	ID          string                 `json:"id"`
-	Slug        string                 `json:"itemSlug"`
-	Kind        string                 `json:"itemKind"`
-	Version     string                 `json:"itemVersion"`
-	Enabled     bool                   `json:"enabled"`
-	Config      map[string]interface{} `json:"config,omitempty"`
-	SyncStatus  string                 `json:"syncStatus,omitempty"`
-	LastSyncAt  string                 `json:"lastSyncAt,omitempty"`
-	InstalledBy string                 `json:"installedBy,omitempty"`
-	CreatedAt   string                 `json:"createdAt,omitempty"`
-	UpdatedAt   string                 `json:"updatedAt,omitempty"`
+	ID          string            `json:"id"`
+	Slug        string            `json:"itemSlug"`
+	Kind        string            `json:"itemKind"`
+	Version     string            `json:"itemVersion"`
+	Enabled     bool              `json:"enabled"`
+	Config      MarketplaceConfig `json:"config,omitempty"`
+	SyncStatus  string            `json:"syncStatus,omitempty"`
+	LastSyncAt  string            `json:"lastSyncAt,omitempty"`
+	InstalledBy string            `json:"installedBy,omitempty"`
+	CreatedAt   string            `json:"createdAt,omitempty"`
+	UpdatedAt   string            `json:"updatedAt,omitempty"`
 
 	// From Shoehorn 0.8.0, for addons. AddonStatus is running, error, stopped, switched_off or
 	// loading. LastError is why it didn't load or how its last sync failed, for keys that may

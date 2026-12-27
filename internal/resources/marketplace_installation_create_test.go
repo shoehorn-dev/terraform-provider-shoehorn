@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -35,7 +36,11 @@ type fakeMarketplace struct {
 
 	calls   []string
 	enabled bool
-	config  map[string]any
+	// config is what Shoehorn stores. A read answers with it, unless hidesConfig: Shoehorn leaves
+	// the settings out for a key that may read addons and not manage them.
+	config      map[string]any
+	hidesConfig bool
+	configSent  string // the body of the last config save, as it was sent
 }
 
 func (f *fakeMarketplace) installation(status string) map[string]any {
@@ -46,6 +51,9 @@ func (f *fakeMarketplace) installation(status string) map[string]any {
 	}
 	if f.storedLastError != "" {
 		answer["lastError"] = f.storedLastError
+	}
+	if f.config != nil && !f.hidesConfig {
+		answer["config"] = f.config
 	}
 	return answer
 }
@@ -101,7 +109,11 @@ func (f *fakeMarketplace) client(t *testing.T) *client.Client {
 				Config map[string]any `json:"config"`
 			}
 			raw, _ := io.ReadAll(r.Body)
-			_ = json.Unmarshal(raw, &body)
+			f.configSent = string(raw)
+			// Shoehorn keeps a number's digits, so the fake does too.
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.UseNumber()
+			_ = decoder.Decode(&body)
 			f.config = body.Config
 			switch {
 			case f.configStatus != 0:
@@ -277,6 +289,11 @@ func TestMarketplaceInstallationResource_CreateRefusesBadConfigBeforeItInstalls(
 		"a list":    `["a", 1]`,
 		"a text":    `"https://example.atlassian.net"`,
 		"cut short": `{"base_url": "https://example.atlassian.net"`,
+		// Out of range: past a float, which config_json never took, and more digits after the
+		// point than Shoehorn's database keeps, where the save would fail after the install
+		// (review of W5.5, S-1 and T-1).
+		"a number past a float":                 `{"retries": 1e400}`,
+		"a number with too many decimal places": `{"ratio": 1e-20000}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeMarketplace{}
@@ -345,14 +362,18 @@ func TestMarketplaceInstallationResource_Schema_ConfigJSONIsCheckedAtPlan(t *tes
 // its answer was lost (the client sends it again and gets 409), and when the item was installed
 // outside Terraform. The error said "Item is already installed" at every apply from then on and
 // nothing about the way out (EH-16). Terraform doesn't take the installation over by itself: the
-// error names the import.
+// error names the import, and the commonest cause: the first publish of an addon with the CLI
+// installs it (SDK-094).
 func TestMarketplaceInstallationResource_CreateOfAnInstalledItemSaysToImportIt(t *testing.T) {
 	f := &fakeMarketplace{installStatus: http.StatusConflict}
 
 	resp, _ := createInstallation(t, f, installationWith(true, `{"base_url":"x"}`))
 
 	text := diagText(resp.Diagnostics.Errors())
-	for _, want := range []string{"Marketplace Item Already Installed", `"jira-sync"`, "terraform import shoehorn_marketplace_installation.", " jira-sync"} {
+	for _, want := range []string{
+		"Marketplace Item Already Installed", `"jira-sync"`, "terraform import shoehorn_marketplace_installation.", " jira-sync",
+		"shoehorn addon publish", "import block",
+	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("error %q, want %q in it", text, want)
 		}

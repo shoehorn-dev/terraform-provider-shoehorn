@@ -67,6 +67,19 @@ func TestMarketplaceInstallationResource_Schema_ConfigJSONIsSensitive(t *testing
 	}
 }
 
+// config_json is the user's to set, and the provider's to keep: a configuration that leaves it out
+// plans what the state holds, which Terraform only lets a provider do for a computed attribute.
+func TestMarketplaceInstallationResource_Schema_ConfigJSONIsOptionalAndComputed(t *testing.T) {
+	r := &MarketplaceInstallationResource{}
+	resp := &resource.SchemaResponse{}
+	r.Schema(context.Background(), resource.SchemaRequest{}, resp)
+
+	attr := resp.Schema.Attributes["config_json"]
+	if !attr.IsOptional() || !attr.IsComputed() || attr.IsRequired() {
+		t.Errorf("config_json: optional %v, computed %v, required %v; want optional and computed", attr.IsOptional(), attr.IsComputed(), attr.IsRequired())
+	}
+}
+
 // Shoehorn 0.8.0 refuses secret fields in config_json; the description says where they go.
 func TestMarketplaceInstallationResource_ConfigJSONPointsAtAddonSecret(t *testing.T) {
 	r := NewMarketplaceInstallationResource()

@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -144,7 +145,7 @@ func TestMarketplaceInstallationResource_UpdateSavesAChangedConfig(t *testing.T)
 	if want := "PUT /api/v1/marketplace/jira-sync/config, GET /api/v1/marketplace/installed/jira-sync"; calls(f) != want {
 		t.Errorf("calls %q, want %q: the config is saved, and nothing is switched", calls(f), want)
 	}
-	if f.config["base_url"] != "https://new.example.com" || f.config["page"] != float64(50) {
+	if f.config["base_url"] != "https://new.example.com" || f.config["page"] != json.Number("50") {
 		t.Errorf("Shoehorn got the config %v", f.config)
 	}
 	if got.ConfigJSON.ValueString() != `{"base_url":"https://new.example.com","page":50}` {

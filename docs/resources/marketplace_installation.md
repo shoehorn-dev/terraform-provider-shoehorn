@@ -3,12 +3,12 @@
 page_title: "shoehorn_marketplace_installation Resource - terraform-provider-shoehorn"
 subcategory: ""
 description: |-
-  Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote.
+  Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote. Needs an API key with the marketplace:write scope.
 ---
 
 # shoehorn_marketplace_installation (Resource)
 
-Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote.
+Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote. Needs an API key with the `marketplace:write` scope.
 
 ## Example Usage
 
@@ -33,7 +33,7 @@ resource "shoehorn_marketplace_installation" "example" {
 
 ### Optional
 
-- `config_json` (String, Sensitive) The addon configuration as a JSON string. Leave out the addon's secret fields: from Shoehorn 0.8.0 they are refused here. Set each one with `shoehorn_addon_secret`.
+- `config_json` (String, Sensitive) The addon configuration as a JSON string. Leave out the addon's secret fields: from Shoehorn 0.8.0 they are refused here. Set each one with `shoehorn_addon_secret`. Terraform compares it with what Shoehorn stores as JSON: key order and spacing don't matter, and a change made outside Terraform shows in the next plan. Without `config_json`, Terraform leaves the addon's settings as they are. Everyone who manages addons can read these settings. Before Shoehorn 0.8.0, everyone who can see the marketplace can.
 - `enabled` (Boolean) Whether the marketplace item is enabled.
 
 ### Read-Only
@@ -48,6 +48,18 @@ resource "shoehorn_marketplace_installation" "example" {
 - `updated_at` (String) The last update timestamp.
 - `version` (String) The installed version.
 
+## Settings changed outside Terraform
+
+A refresh compares `config_json` with the settings Shoehorn stores. When someone changed them in the web app or with the CLI, the next plan shows an update that restores what your configuration says. Comparing needs a key with `marketplace:write`: with `marketplace:read` alone, Shoehorn doesn't return the settings, and nothing is compared.
+
+A resource without `config_json` doesn't manage the settings. Terraform never changes them, and a change made elsewhere plans nothing. Taking `config_json` out of your configuration leaves the settings in Shoehorn as they are.
+
+The state keeps a copy of the settings after an import, and after you take `config_json` out. Terraform hides it in plan output, but the state file holds it as plain text. Before Shoehorn 0.8.0 that copy can include secret fields.
+
+## Secret fields after upgrading to Shoehorn 0.8.0
+
+Shoehorn 0.8.0 moves an addon's secret fields out of its settings and into the secret store, the first time the addon loads after the upgrade. A `config_json` that still sets one then differs from what Shoehorn stores: every plan shows an update, and the apply fails with a 422. Take the secret fields out of `config_json` and set each with `shoehorn_addon_secret`.
+
 ## Import
 
 An item that's already installed is imported by its slug. That covers one installed outside Terraform, and one an earlier apply installed without getting the answer:
@@ -56,4 +68,25 @@ An item that's already installed is imported by its slug. That covers one instal
 terraform import shoehorn_marketplace_installation.example my-addon
 ```
 
-Shoehorn's copy of the configuration isn't read back. The next apply sends the `config_json` in your configuration.
+The import takes the stored settings into the state, empty ones as `{}`. A `config_json` in your configuration that says the same then plans no change, and so does a resource without `config_json`. One that differs plans an update of the settings. The installation is updated in place, never reinstalled.
+
+### An addon you publish with the CLI
+
+The first `shoehorn addon publish` of an addon installs it, so a `resource` for it has nothing left to create and fails with "already installed". Import it in the configuration instead, on Terraform 1.5 or later:
+
+```terraform
+import {
+  to = shoehorn_marketplace_installation.example
+  id = "my-addon"
+}
+
+resource "shoehorn_marketplace_installation" "example" {
+  slug = "my-addon"
+
+  config_json = jsonencode({
+    channel = "#platform-alerts"
+  })
+}
+```
+
+The block can stay: once the installation is in the state it does nothing.

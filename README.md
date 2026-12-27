@@ -107,7 +107,7 @@ Scopes come in families (`catalog`, `forge`, `admin` and others), each with `rea
 - **Destroy** needs the family's `admin` scope: `catalog:admin` to delete an entity, `forge:admin` to delete a mold. A key with only `write` can't delete. This applies to `terraform destroy` and to removing a resource from your configuration.
 - **`shoehorn_notification_subscription`** needs `catalog:write` and `admin:write`.
 - **`shoehorn_forge_approval_policy`** needs `forge:admin`.
-- **`shoehorn_addon_secret`** needs `marketplace:write`, for destroy too.
+- **`shoehorn_marketplace_installation`** and **`shoehorn_addon_secret`** need `marketplace:write`, for destroy too.
 
 ### Configuring the provider when no resources are managed
 
@@ -647,11 +647,11 @@ resource "shoehorn_marketplace_installation" "cost_tracker" {
 |------|------|----------|-------------|
 | `slug` | String | Yes | Marketplace addon slug. Forces replacement if changed. |
 | `enabled` | Boolean | No | Whether the installation is active |
-| `config_json` | JSON String | No | Addon-specific configuration as JSON. From Shoehorn 0.8.0, the addon's secret fields are refused here: set them with `shoehorn_addon_secret`. |
+| `config_json` | JSON String | No | Addon-specific configuration as JSON. From Shoehorn 0.8.0, the addon's secret fields are refused here: set them with `shoehorn_addon_secret`. Compared with what Shoehorn stores as JSON: a change made outside Terraform shows in the next plan. Without it, Terraform leaves the addon's settings as they are. |
 
 **Computed**: `id`, `created_at`, `updated_at`
 
-**Import by slug**: `terraform import shoehorn_marketplace_installation.example <slug>`
+**Import by slug**: `terraform import shoehorn_marketplace_installation.example <slug>`, or an `import` block. The import takes the stored settings into the state. The first `shoehorn addon publish` of an addon installs it, so import an addon you publish with the CLI instead of creating it.
 
 ### shoehorn_addon_secret
 
