@@ -25,6 +25,7 @@ import (
 // as it is stored.
 type fakeMarketplace struct {
 	installStatus    int    // 0 answers 201 with the installation
+	installRefusal   string // the body with installStatus; empty: already installed
 	installLoadError string // why the install didn't load, "" when it did
 	configStatus     int    // 0 answers 200
 	configBody       string // the config save's answer; "" answers a 204 without a body, as 0.7 did
@@ -77,7 +78,11 @@ func (f *fakeMarketplace) client(t *testing.T) *client.Client {
 		case "POST /api/v1/marketplace/install":
 			if f.installStatus != 0 {
 				w.WriteHeader(f.installStatus)
-				_, _ = io.WriteString(w, `{"error":{"code":"CONFLICT","message":"Item is already installed"}}`)
+				refusal := f.installRefusal
+				if refusal == "" {
+					refusal = `{"error":{"code":"CONFLICT","message":"Item is already installed"}}`
+				}
+				_, _ = io.WriteString(w, refusal)
 				return
 			}
 			f.enabled = true
@@ -383,6 +388,23 @@ func TestMarketplaceInstallationResource_CreateOfAnInstalledItemSaysToImportIt(t
 	}
 	if !resp.State.Raw.IsNull() {
 		t.Error("the state holds an installation Terraform didn't make")
+	}
+}
+
+// A 409 that isn't "already installed" keeps Shoehorn's reason: there is nothing to import.
+func TestMarketplaceInstallationResource_CreateOfAnItemThatCantBeInstalledSaysWhy(t *testing.T) {
+	for code, reason := range map[string]string{
+		"ITEM_RETIRED": "This item is retired, so it can't be installed.",
+		"ADDONS_OFF":   "Addons are turned off.",
+	} {
+		f := &fakeMarketplace{installStatus: http.StatusConflict, installRefusal: `{"error":{"code":"` + code + `","message":"` + reason + `"}}`}
+
+		resp, _ := createInstallation(t, f, installationWith(true, ""))
+
+		text := diagText(resp.Diagnostics.Errors())
+		if !strings.Contains(text, reason) || strings.Contains(text, "import") {
+			t.Errorf("%s: error %q, want the reason and no import", code, text)
+		}
 	}
 }
 

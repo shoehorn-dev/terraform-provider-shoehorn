@@ -3,8 +3,10 @@ package resources
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -187,7 +189,7 @@ func (r *MarketplaceInstallationResource) Create(ctx context.Context, req resour
 
 	// Install the marketplace item
 	installation, err := r.client.InstallMarketplaceItem(ctx, slug)
-	if client.IsAlreadyExists(err) {
+	if isAlreadyInstalled(err) {
 		// Installed outside Terraform, or by an apply whose answer was lost. Terraform doesn't
 		// take over what it didn't make: the way in is an import.
 		resp.Diagnostics.AddError("Marketplace Item Already Installed", fmt.Sprintf(
@@ -718,4 +720,11 @@ func warnWhenNotLoaded(diags *diag.Diagnostics, slug string, installation *clien
 	if summary, detail, warns := addonLoadWarning(&checked); warns {
 		diags.AddWarning(summary, detail)
 	}
+}
+
+// isAlreadyInstalled tells the 409 of an item that is installed from the others: a retired item
+// (ITEM_RETIRED) and addons that are turned off (ADDONS_OFF) can't be imported either.
+func isAlreadyInstalled(err error) bool {
+	var apiErr *client.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict && (apiErr.Code == "CONFLICT" || apiErr.Code == "")
 }
