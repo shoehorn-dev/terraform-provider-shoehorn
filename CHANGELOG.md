@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`shoehorn_addon_secret`**: set the secrets an installed addon needs, such as an API token. On Terraform 1.11 or later, `value_wo` keeps the value out of plan and state. Needs Shoehorn 0.8.0 or later and an API key with `marketplace:write`.
+- The provider reads the CLI's `SHOEHORN_SERVER` and `SHOEHORN_TOKEN` when `SHOEHORN_HOST` and `SHOEHORN_API_KEY` aren't set, so one pair works for both tools.
+
+### Changed
+
+- **`shoehorn_marketplace_installation`**: new read-only `addon_status` and `last_sync_reason`, and a warning when an apply installs or reconfigures an addon that then doesn't load. Needs Shoehorn 0.8.0.
+- **`shoehorn_marketplace_installation`**: from Shoehorn 0.8.0, `config_json` can't hold the addon's secret fields. Move them to `shoehorn_addon_secret` once Shoehorn is on 0.8.0. After that upgrade, a `config_json` that still sets one shows an update on every plan, and the apply fails with a 422.
+- **`shoehorn_marketplace_installation`**: `config_json` is compared with the settings Shoehorn stores. A change made in the web app or with the CLI shows in the next plan, and the same settings in another key order or spacing plan no change.
+- **`shoehorn_marketplace_installation`**: an import takes the stored settings into the state. Importing an addon whose settings match your configuration plans no change.
+- **`shoehorn_marketplace_installation`**: taking `config_json` out of a configuration no longer plans a change. It never cleared the settings in Shoehorn.
+
+### Fixed
+
+- **`shoehorn_marketplace_installation`**: creating one with `config_json` no longer fails with an inconsistent result.
+- **`shoehorn_marketplace_installation`**: `enabled = false` on a new installation now disables it.
+- **`shoehorn_marketplace_installation`**: a `config_json` that isn't a JSON object is refused at plan. It used to fail the apply after the item was installed, and the next apply then replaced the installation.
+- **`shoehorn_marketplace_installation`**: creating one for an item that's already installed now says how to import it.
+- **`shoehorn_marketplace_installation`**: a long number in `config_json`, such as an id of 16 digits or more, is saved as written. It was rounded. If one of yours was, the next plan shows an update that corrects it.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

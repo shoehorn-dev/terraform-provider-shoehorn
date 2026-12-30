@@ -286,3 +286,38 @@ func TestProvider_Configure_UnknownValues_DeferTheClient(t *testing.T) {
 		})
 	}
 }
+
+func TestCredentialsFromEnv(t *testing.T) {
+	const a, b = "https://a.example.com", "https://b.example.com"
+	for name, tc := range map[string]struct {
+		host, key, server, token string
+		configured               string // the provider block's host
+		wantHost, wantKey        string
+	}{
+		"its own":                              {host: a, key: "own", server: b, token: "cli", wantHost: a, wantKey: "own"},
+		"the CLI's":                            {server: b, token: "cli", wantHost: b, wantKey: "cli"},
+		"the CLI's token without its server":   {host: a, token: "cli", wantHost: a},
+		"the CLI's token for another server":   {host: a, server: b, token: "cli", wantHost: a},
+		"the same server, written differently": {configured: a + "/", server: a, token: "cli", wantHost: a, wantKey: "cli"},
+		"its own key for the CLI's server":     {key: "own", server: b, token: "cli", wantHost: b, wantKey: "own"},
+		"nothing":                              {},
+		"a token and no host at all":           {token: "cli"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("SHOEHORN_HOST", tc.host)
+			t.Setenv("SHOEHORN_API_KEY", tc.key)
+			t.Setenv("SHOEHORN_SERVER", tc.server)
+			t.Setenv("SHOEHORN_TOKEN", tc.token)
+			host := hostFromEnv()
+			if host != tc.wantHost {
+				t.Errorf("host = %q, want %q", host, tc.wantHost)
+			}
+			if tc.configured != "" {
+				host = tc.configured
+			}
+			if key := apiKeyFromEnv(host); key != tc.wantKey {
+				t.Errorf("key = %q, want %q", key, tc.wantKey)
+			}
+		})
+	}
+}

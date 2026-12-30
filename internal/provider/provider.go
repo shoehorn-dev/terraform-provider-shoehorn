@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -49,11 +50,11 @@ func (p *ShoehornProvider) Schema(_ context.Context, _ provider.SchemaRequest, r
 		Description: "Terraform provider for configuring Shoehorn Internal Developer Portal resources.",
 		Attributes: map[string]schema.Attribute{
 			"host": schema.StringAttribute{
-				Description: "The Shoehorn API host URL. Can also be set with the SHOEHORN_HOST environment variable.",
+				Description: "The Shoehorn API host URL. Can also be set with the SHOEHORN_HOST environment variable, or the CLI's SHOEHORN_SERVER.",
 				Optional:    true,
 			},
 			"api_key": schema.StringAttribute{
-				Description: "The Shoehorn API key for authentication. Can also be set with the SHOEHORN_API_KEY environment variable.",
+				Description: "The Shoehorn API key for authentication. Can also be set with the SHOEHORN_API_KEY environment variable, or the CLI's SHOEHORN_TOKEN together with SHOEHORN_SERVER.",
 				Optional:    true,
 				Sensitive:   true,
 			},
@@ -90,26 +91,26 @@ func (p *ShoehornProvider) Configure(ctx context.Context, req provider.Configure
 	}
 
 	// Resolve host
-	host := os.Getenv("SHOEHORN_HOST")
+	host := hostFromEnv()
 	if !config.Host.IsNull() {
 		host = config.Host.ValueString()
 	}
 	if host == "" {
 		resp.Diagnostics.AddError(
 			"Missing Host",
-			"The provider requires a host to be set. Set the 'host' attribute or the SHOEHORN_HOST environment variable.",
+			"The provider requires a host to be set. Set the 'host' attribute or the SHOEHORN_HOST or SHOEHORN_SERVER environment variable.",
 		)
 	}
 
 	// Resolve API key
-	apiKey := os.Getenv("SHOEHORN_API_KEY")
+	apiKey := apiKeyFromEnv(host)
 	if !config.APIKey.IsNull() {
 		apiKey = config.APIKey.ValueString()
 	}
 	if apiKey == "" {
 		resp.Diagnostics.AddError(
 			"Missing API Key",
-			"The provider requires an API key. Set the 'api_key' attribute or the SHOEHORN_API_KEY environment variable.",
+			"The provider requires an API key. Set the 'api_key' attribute or the SHOEHORN_API_KEY environment variable. SHOEHORN_TOKEN is only used for the server in SHOEHORN_SERVER.",
 		)
 	}
 
@@ -164,6 +165,7 @@ func (p *ShoehornProvider) Resources(_ context.Context) []func() resource.Resour
 		resources.NewForgeMoldResource,
 		resources.NewForgeApprovalPolicyResource,
 		resources.NewMarketplaceInstallationResource,
+		resources.NewAddonSecretResource,
 		resources.NewGovernanceActionResource,
 		resources.NewNotificationSubscriptionResource,
 	}
@@ -185,4 +187,25 @@ func (p *ShoehornProvider) DataSources(_ context.Context) []func() datasource.Da
 		datasources.NewGitOpsResourcesDataSource,
 		datasources.NewGovernanceActionsDataSource,
 	}
+}
+
+// hostFromEnv reads the provider's own variable, or else the CLI's.
+func hostFromEnv() string {
+	if host := os.Getenv("SHOEHORN_HOST"); host != "" {
+		return host
+	}
+	return os.Getenv("SHOEHORN_SERVER")
+}
+
+// apiKeyFromEnv reads the provider's own variable, or else the CLI's. As in the CLI, SHOEHORN_TOKEN
+// belongs to the server in SHOEHORN_SERVER and goes to no other.
+func apiKeyFromEnv(host string) string {
+	if key := os.Getenv("SHOEHORN_API_KEY"); key != "" {
+		return key
+	}
+	server := strings.TrimRight(os.Getenv("SHOEHORN_SERVER"), "/")
+	if server == "" || server != strings.TrimRight(host, "/") {
+		return ""
+	}
+	return os.Getenv("SHOEHORN_TOKEN")
 }

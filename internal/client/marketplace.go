@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,19 +22,46 @@ type MarketplaceItem struct {
 	Featured    bool   `json:"featured,omitempty"`
 }
 
+// MarketplaceConfig is an addon's settings as Shoehorn stores them. Its numbers keep their digits
+// (json.Number): decoded as float64, a long number would be rounded, such as an id of 16 digits
+// or more. Nil when
+// Shoehorn sent no settings, which it does for a key that may read addons and not manage them.
+type MarketplaceConfig map[string]interface{}
+
+// UnmarshalJSON decodes the settings with their numbers as written.
+func (c *MarketplaceConfig) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var settings map[string]interface{}
+	if err := decoder.Decode(&settings); err != nil {
+		return err
+	}
+	*c = settings
+	return nil
+}
+
 // MarketplaceInstallation represents an installed marketplace item.
 type MarketplaceInstallation struct {
-	ID          string                 `json:"id"`
-	Slug        string                 `json:"itemSlug"`
-	Kind        string                 `json:"itemKind"`
-	Version     string                 `json:"itemVersion"`
-	Enabled     bool                   `json:"enabled"`
-	Config      map[string]interface{} `json:"config,omitempty"`
-	SyncStatus  string                 `json:"syncStatus,omitempty"`
-	LastSyncAt  string                 `json:"lastSyncAt,omitempty"`
-	InstalledBy string                 `json:"installedBy,omitempty"`
-	CreatedAt   string                 `json:"createdAt,omitempty"`
-	UpdatedAt   string                 `json:"updatedAt,omitempty"`
+	ID          string            `json:"id"`
+	Slug        string            `json:"itemSlug"`
+	Kind        string            `json:"itemKind"`
+	Version     string            `json:"itemVersion"`
+	Enabled     bool              `json:"enabled"`
+	Config      MarketplaceConfig `json:"config,omitempty"`
+	SyncStatus  string            `json:"syncStatus,omitempty"`
+	LastSyncAt  string            `json:"lastSyncAt,omitempty"`
+	InstalledBy string            `json:"installedBy,omitempty"`
+	CreatedAt   string            `json:"createdAt,omitempty"`
+	UpdatedAt   string            `json:"updatedAt,omitempty"`
+
+	// From Shoehorn 0.8.0, for addons. AddonStatus is running, error, stopped, switched_off or
+	// loading. LastError is why it didn't load or how its last sync failed, for keys that may
+	// manage addons. LastSyncReason is threw, timed_out, crashed or reported.
+	AddonStatus    string `json:"addonStatus,omitempty"`
+	LastError      string `json:"lastError,omitempty"`
+	LastSyncReason string `json:"lastSyncReason,omitempty"`
+	// LoadError is in the answer to an install or a config save when the addon didn't load.
+	LoadError string `json:"loadError,omitempty"`
 }
 
 // marketplaceItemsResponse wraps the list catalog response.
@@ -163,17 +191,30 @@ func (c *Client) DisableMarketplaceItem(ctx context.Context, slug string) error 
 	return nil
 }
 
-// UpdateMarketplaceItemConfig updates the configuration of an installed marketplace item.
-func (c *Client) UpdateMarketplaceItemConfig(ctx context.Context, slug string, config map[string]interface{}) (*MarketplaceInstallation, error) {
+// MarketplaceLoad is what Shoehorn 0.8.0 answers a config save with: whether the addon then
+// loaded, and why not. It holds nothing of the installation; read that with
+// GetMarketplaceInstallation.
+type MarketplaceLoad struct {
+	Loaded    bool   `json:"loaded"`
+	LoadError string `json:"loadError,omitempty"`
+}
+
+// UpdateMarketplaceItemConfig saves the configuration of an installed marketplace item and says
+// whether the addon loaded with it. Shoehorn before 0.8.0 answers without a body, which reads as
+// an answer that says nothing.
+func (c *Client) UpdateMarketplaceItemConfig(ctx context.Context, slug string, config map[string]interface{}) (*MarketplaceLoad, error) {
 	body, err := c.Put(ctx, fmt.Sprintf("/api/v1/marketplace/%s/config", url.PathEscape(slug)), marketplaceConfigRequest{Config: config})
 	if err != nil {
 		return nil, fmt.Errorf("update marketplace item config %q: %w", slug, err)
 	}
 
-	var installation MarketplaceInstallation
-	if err := json.Unmarshal(body, &installation); err != nil {
+	var load MarketplaceLoad
+	if len(bytes.TrimSpace(body)) == 0 {
+		return &load, nil
+	}
+	if err := json.Unmarshal(body, &load); err != nil {
 		return nil, fmt.Errorf("unmarshal update marketplace config response: %w", err)
 	}
 
-	return &installation, nil
+	return &load, nil
 }
