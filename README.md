@@ -88,6 +88,8 @@ export SHOEHORN_API_KEY="shp_your_api_key_here"
 provider "shoehorn" {}
 ```
 
+The CLI's `SHOEHORN_SERVER` and `SHOEHORN_TOKEN` work too, when these aren't set. `SHOEHORN_TOKEN` only goes to the server in `SHOEHORN_SERVER`.
+
 ### 3. Mixed
 
 ```hcl

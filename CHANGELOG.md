@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`shoehorn_addon_secret`**: set the secrets an installed addon needs, such as an API token. On Terraform 1.11 or later, `value_wo` keeps the value out of plan and state. Needs Shoehorn 0.8.0 or later and an API key with `marketplace:write`.
+- The provider reads the CLI's `SHOEHORN_SERVER` and `SHOEHORN_TOKEN` when `SHOEHORN_HOST` and `SHOEHORN_API_KEY` aren't set, so one pair works for both tools.
 
 ### Changed
 

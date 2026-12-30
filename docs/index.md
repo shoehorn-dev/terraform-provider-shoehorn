@@ -39,8 +39,8 @@ variable "shoehorn_api_key" {
 
 ### Optional
 
-- `api_key` (String, Sensitive) The Shoehorn API key for authentication. Can also be set with the SHOEHORN_API_KEY environment variable.
-- `host` (String) The Shoehorn API host URL. Can also be set with the SHOEHORN_HOST environment variable.
+- `api_key` (String, Sensitive) The Shoehorn API key for authentication. Can also be set with the SHOEHORN_API_KEY environment variable, or the CLI's SHOEHORN_TOKEN together with SHOEHORN_SERVER.
+- `host` (String) The Shoehorn API host URL. Can also be set with the SHOEHORN_HOST environment variable, or the CLI's SHOEHORN_SERVER.
 - `timeout` (Number) HTTP request timeout in seconds. Defaults to 30.
 
 ## Provider config required even when no resources are managed
