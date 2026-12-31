@@ -64,8 +64,8 @@ func (r *MarketplaceInstallationResource) Metadata(_ context.Context, req resour
 
 func (r *MarketplaceInstallationResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. " +
-			"From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote. " +
+		Description: "Manages a Shoehorn marketplace item installation. An installed addon can do what its manifest asks for. Destroying it uninstalls the item. " +
+			"From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities and documents it wrote. " +
 			"Needs an API key with the `marketplace:write` scope.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{

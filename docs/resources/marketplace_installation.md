@@ -3,12 +3,12 @@
 page_title: "shoehorn_marketplace_installation Resource - terraform-provider-shoehorn"
 subcategory: ""
 description: |-
-  Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote. Needs an API key with the marketplace:write scope.
+  Manages a Shoehorn marketplace item installation. An installed addon can do what its manifest asks for. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities and documents it wrote. Needs an API key with the marketplace:write scope.
 ---
 
 # shoehorn_marketplace_installation (Resource)
 
-Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote. Needs an API key with the `marketplace:write` scope.
+Manages a Shoehorn marketplace item installation. An installed addon can do what its manifest asks for. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities and documents it wrote. Needs an API key with the `marketplace:write` scope.
 
 ## Example Usage
 
