@@ -121,7 +121,7 @@ func (r *MarketplaceInstallationResource) Schema(_ context.Context, _ resource.S
 				Computed:    true,
 			},
 			"last_sync_reason": schema.StringAttribute{
-				Description: "How an addon's last sync failed: threw, timed_out, crashed or reported. Null when it was ok or nothing has synced. From Shoehorn 0.8.0.",
+				Description: "How an addon's last sync failed: threw, timed_out, crashed or reported, or, when it wasn't the addon's doing, lost, no_room or internal. Null when it was ok or nothing has synced. From Shoehorn 0.8.0.",
 				Computed:    true,
 			},
 			"installed_by": schema.StringAttribute{

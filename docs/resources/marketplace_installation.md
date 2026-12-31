@@ -43,7 +43,7 @@ resource "shoehorn_marketplace_installation" "example" {
 - `id` (String) The unique identifier of the installation.
 - `installed_by` (String) The user who installed the item.
 - `kind` (String) The marketplace item kind.
-- `last_sync_reason` (String) How an addon's last sync failed: threw, timed_out, crashed or reported. Null when it was ok or nothing has synced. From Shoehorn 0.8.0.
+- `last_sync_reason` (String) How an addon's last sync failed: threw, timed_out, crashed or reported, or, when it wasn't the addon's doing, lost, no_room or internal. Null when it was ok or nothing has synced. From Shoehorn 0.8.0.
 - `sync_status` (String) The synchronization status.
 - `updated_at` (String) The last update timestamp.
 - `version` (String) The installed version.
