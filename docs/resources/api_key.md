@@ -33,7 +33,7 @@ output "api_key" {
 ### Required
 
 - `name` (String) The name of the API key.
-- `scopes` (List of String) The scopes granted to this API key, as `family:level`. Families `catalog`, `repositories`, `forge`, `operations`, `marketplace` and `admin` take `read`, `write` or `admin`; `k8s-agents` also takes `create`, `update` and `delete`; and `mcp:read` lets the key use MCP. A key can only grant scopes the credential creating it holds. Asking for more returns a 403 that names them.
+- `scopes` (List of String) The scopes granted to this API key, as `family:level`. Families `catalog`, `repositories`, `forge`, `operations`, `marketplace` and `admin` take `read`, `write` or `admin`; `k8s-agents` also takes `create`, `update` and `delete`; `marketplace:call` lets the key call addons and ask them questions; and `mcp:read` lets the key use MCP. A key can only grant scopes the credential creating it holds. Asking for more returns a 403 that names them.
 
 ### Optional
 
