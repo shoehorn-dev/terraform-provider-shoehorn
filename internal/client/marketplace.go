@@ -56,7 +56,8 @@ type MarketplaceInstallation struct {
 
 	// From Shoehorn 0.8.0, for addons. AddonStatus is running, error, stopped, switched_off or
 	// loading. LastError is why it didn't load or how its last sync failed, for keys that may
-	// manage addons. LastSyncReason is threw, timed_out, crashed or reported.
+	// manage addons. LastSyncReason is threw, timed_out, crashed, reported,
+	// lost, no_room or internal.
 	AddonStatus    string `json:"addonStatus,omitempty"`
 	LastError      string `json:"lastError,omitempty"`
 	LastSyncReason string `json:"lastSyncReason,omitempty"`

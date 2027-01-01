@@ -3,12 +3,12 @@
 page_title: "shoehorn_marketplace_installation Resource - terraform-provider-shoehorn"
 subcategory: ""
 description: |-
-  Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote. Needs an API key with the marketplace:write scope.
+  Manages a Shoehorn marketplace item installation. An installed addon can do what its manifest asks for. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities and documents it wrote. Needs an API key with the marketplace:write scope.
 ---
 
 # shoehorn_marketplace_installation (Resource)
 
-Manages a Shoehorn marketplace item installation. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities it wrote. Needs an API key with the `marketplace:write` scope.
+Manages a Shoehorn marketplace item installation. An installed addon can do what its manifest asks for. Destroying it uninstalls the item. From Shoehorn 0.8.0, uninstalling an addon also deletes its secrets and the catalog entities and documents it wrote. Needs an API key with the `marketplace:write` scope.
 
 ## Example Usage
 
@@ -43,7 +43,7 @@ resource "shoehorn_marketplace_installation" "example" {
 - `id` (String) The unique identifier of the installation.
 - `installed_by` (String) The user who installed the item.
 - `kind` (String) The marketplace item kind.
-- `last_sync_reason` (String) How an addon's last sync failed: threw, timed_out, crashed or reported. Null when it was ok or nothing has synced. From Shoehorn 0.8.0.
+- `last_sync_reason` (String) How an addon's last sync failed: threw, timed_out, crashed or reported, or, when it wasn't the addon's doing, lost, no_room or internal. Null when it was ok or nothing has synced. From Shoehorn 0.8.0.
 - `sync_status` (String) The synchronization status.
 - `updated_at` (String) The last update timestamp.
 - `version` (String) The installed version.
